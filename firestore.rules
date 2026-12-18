@@ -1,0 +1,146 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId && userId.size() <= 128;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isOwner(userId) && request.auth.token.email_verified == true;
+    }
+
+    match /users/{userId}/bookmarks/{districtId} {
+      function isValidBookmark(d) {
+        return d.keys().hasAll(['userId', 'districtId', 'districtNameBn', 'divisionBn', 'createdAt'])
+          && d.keys().hasOnly(['userId', 'districtId', 'districtNameBn', 'divisionBn', 'createdAt'])
+          && d.userId == userId
+          && d.districtId == districtId
+          && d.districtId is string && d.districtId.size() >= 1 && d.districtId.size() <= 64
+          && d.districtNameBn is string && d.districtNameBn.size() >= 1 && d.districtNameBn.size() <= 80
+          && d.divisionBn is string && d.divisionBn.size() >= 1 && d.divisionBn.size() <= 60
+          && d.createdAt == request.time;
+      }
+
+      allow get: if isOwner(userId) && districtId.size() <= 64;
+      allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId) && districtId.size() <= 64 && isValidBookmark(request.resource.data);
+      allow update: if false;
+      allow delete: if isVerifiedOwner(userId) && districtId.size() <= 64;
+    }
+
+    match /users/{userId}/bookings/{bookingId} {
+      function isValidBooking(d) {
+        return d.keys().hasAll([
+            'userId', 'districtId', 'districtNameBn', 'hotelId', 'hotelName',
+            'roomType', 'checkIn', 'checkOut', 'guests', 'rooms',
+            'totalPriceBdt', 'guestName', 'contactPhone', 'status', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'userId', 'districtId', 'districtNameBn', 'hotelId', 'hotelName',
+            'roomType', 'checkIn', 'checkOut', 'guests', 'rooms',
+            'totalPriceBdt', 'guestName', 'contactPhone', 'specialRequests', 'status', 'createdAt', 'updatedAt'
+          ])
+          && d.userId == userId
+          && d.districtId is string && d.districtId.size() >= 1 && d.districtId.size() <= 64
+          && d.districtNameBn is string && d.districtNameBn.size() >= 1 && d.districtNameBn.size() <= 80
+          && d.hotelId is string && d.hotelId.size() >= 1 && d.hotelId.size() <= 80
+          && d.hotelName is string && d.hotelName.size() >= 1 && d.hotelName.size() <= 120
+          && d.roomType is string && d.roomType.size() >= 1 && d.roomType.size() <= 80
+          && d.checkIn is string && d.checkIn.size() >= 8 && d.checkIn.size() <= 20
+          && d.checkOut is string && d.checkOut.size() >= 8 && d.checkOut.size() <= 20
+          && d.guests is int && d.guests >= 1 && d.guests <= 20
+          && d.rooms is int && d.rooms >= 1 && d.rooms <= 10
+          && d.totalPriceBdt is int && d.totalPriceBdt >= 500 && d.totalPriceBdt <= 5000000
+          && d.guestName is string && d.guestName.size() >= 1 && d.guestName.size() <= 100
+          && d.contactPhone is string && d.contactPhone.size() >= 6 && d.contactPhone.size() <= 24
+          && (!('specialRequests' in d) || (d.specialRequests is string && d.specialRequests.size() <= 300))
+          && d.createdAt is timestamp
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if isOwner(userId) && bookingId.size() <= 128;
+      allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId)
+        && bookingId.size() <= 128
+        && isValidBooking(request.resource.data)
+        && request.resource.data.status == 'confirmed'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && bookingId.size() <= 128
+        && isValidBooking(request.resource.data)
+        && resource.data.status == 'confirmed'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/quizAttempts/{attemptId} {
+      function isValidQuizAttempt(d) {
+        return d.keys().hasAll([
+            'userId', 'districtId', 'districtNameBn', 'score', 'totalQuestions', 'percentage', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'userId', 'districtId', 'districtNameBn', 'score', 'totalQuestions', 'percentage', 'createdAt'
+          ])
+          && d.userId == userId
+          && d.districtId is string && d.districtId.size() >= 1 && d.districtId.size() <= 64
+          && d.districtNameBn is string && d.districtNameBn.size() >= 1 && d.districtNameBn.size() <= 80
+          && d.totalQuestions is int && d.totalQuestions >= 1 && d.totalQuestions <= 20
+          && d.score is int && d.score >= 0 && d.score <= d.totalQuestions
+          && d.percentage is int && d.percentage >= 0 && d.percentage <= 100
+          && d.createdAt == request.time;
+      }
+
+      allow get: if isOwner(userId) && attemptId.size() <= 128;
+      allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+      allow create: if isVerifiedOwner(userId) && attemptId.size() <= 128 && isValidQuizAttempt(request.resource.data);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /districts/{districtId}/reviews/{reviewId} {
+      function isValidDistrictReview(d) {
+        return d.keys().hasAll([
+            'userId', 'districtId', 'authorName', 'rating', 'comment', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'userId', 'districtId', 'authorName', 'rating', 'comment', 'visitedSpot', 'visitSeason', 'createdAt'
+          ])
+          && d.userId == request.auth.uid
+          && d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128
+          && d.districtId == districtId
+          && d.districtId is string && d.districtId.size() >= 1 && d.districtId.size() <= 64
+          && d.authorName is string && d.authorName.size() >= 1 && d.authorName.size() <= 60
+          && d.rating is int && d.rating >= 1 && d.rating <= 5
+          && d.comment is string && d.comment.size() >= 3 && d.comment.size() <= 500
+          && (!('visitedSpot' in d) || (d.visitedSpot is string && d.visitedSpot.size() <= 80))
+          && (!('visitSeason' in d) || (d.visitSeason is string && d.visitSeason.size() <= 40))
+          && d.createdAt == request.time;
+      }
+
+      allow get: if isValidId(districtId) && isValidId(reviewId);
+      allow list: if resource.data.districtId == districtId;
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && isValidId(districtId)
+        && isValidId(reviewId)
+        && isValidDistrictReview(request.resource.data);
+      allow update: if false;
+      allow delete: if request.auth != null
+        && request.auth.token.email_verified == true
+        && isValidId(districtId)
+        && isValidId(reviewId)
+        && resource.data.userId == request.auth.uid;
+    }
+  }
+}

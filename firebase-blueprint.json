@@ -1,0 +1,259 @@
+{
+  "entities": {
+    "UserBookmark": {
+      "title": "UserBookmark",
+      "description": "A user's bookmarked Bangladesh district.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "districtId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "districtNameBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "divisionBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "districtId", "districtNameBn", "divisionBn", "createdAt"]
+    },
+    "HotelBooking": {
+      "title": "HotelBooking",
+      "description": "A user's hotel or resort reservation in a Bangladesh district.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "districtId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "districtNameBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "hotelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hotelName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "roomType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "checkIn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "checkOut": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "guests": {
+          "type": "integer"
+        },
+        "rooms": {
+          "type": "integer"
+        },
+        "totalPriceBdt": {
+          "type": "integer"
+        },
+        "guestName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "contactPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24
+        },
+        "specialRequests": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "districtId",
+        "districtNameBn",
+        "hotelId",
+        "hotelName",
+        "roomType",
+        "checkIn",
+        "checkOut",
+        "guests",
+        "rooms",
+        "totalPriceBdt",
+        "guestName",
+        "contactPhone",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "A user's completed district quiz attempt.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "districtId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "districtNameBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "score": {
+          "type": "integer"
+        },
+        "totalQuestions": {
+          "type": "integer"
+        },
+        "percentage": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "districtId",
+        "districtNameBn",
+        "score",
+        "totalQuestions",
+        "percentage",
+        "createdAt"
+      ]
+    },
+    "DistrictReview": {
+      "title": "DistrictReview",
+      "description": "Public traveler experience review for a Bangladesh district (no PII stored).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "districtId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "visitedSpot": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "visitSeason": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "districtId",
+        "authorName",
+        "rating",
+        "comment",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/bookmarks/{districtId}": {
+      "schema": { "$ref": "#/entities/UserBookmark" },
+      "description": "Private bookmarked districts belonging to a signed-in user."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/HotelBooking" },
+      "description": "Private hotel and resort reservations belonging to a signed-in user."
+    },
+    "/users/{userId}/quizAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Private district quiz results belonging to a signed-in user."
+    },
+    "/districts/{districtId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/DistrictReview" },
+      "description": "Public traveler reviews and star ratings per district."
+    }
+  }
+}
