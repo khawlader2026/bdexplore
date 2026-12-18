@@ -35,6 +35,7 @@ interface SeasonalWeatherWidgetProps {
   district: District;
   compact?: boolean;
   onOpenFullGuide?: (district: District) => void;
+  onLiveWeatherChange?: (kind: WeatherVisualKind) => void;
 }
 
 const SEASON_ORDER: SeasonId[] = ['winter', 'summer', 'monsoon', 'autumn'];
@@ -75,6 +76,7 @@ export const SeasonalWeatherWidget: React.FC<SeasonalWeatherWidgetProps> = ({
   district,
   compact = false,
   onOpenFullGuide,
+  onLiveWeatherChange,
 }) => {
   const { lang, tr, num } = useLanguage();
   const guide = useMemo(() => getDistrictWeatherGuide(district), [district]);
@@ -92,11 +94,16 @@ export const SeasonalWeatherWidget: React.FC<SeasonalWeatherWidgetProps> = ({
 
   useEffect(() => {
     let active = true;
-    setLiveWeather(buildSimulatedLiveWeather(district));
+    const simulated = buildSimulatedLiveWeather(district);
+    setLiveWeather(simulated);
+    onLiveWeatherChange?.(simulated.visualKind);
     setIsRefreshing(true);
     fetchDistrictLiveWeather(district, false)
       .then((snapshot) => {
-        if (active) setLiveWeather(snapshot);
+        if (active) {
+          setLiveWeather(snapshot);
+          onLiveWeatherChange?.(snapshot.visualKind);
+        }
       })
       .finally(() => {
         if (active) setIsRefreshing(false);
@@ -104,7 +111,7 @@ export const SeasonalWeatherWidget: React.FC<SeasonalWeatherWidgetProps> = ({
     return () => {
       active = false;
     };
-  }, [district]);
+  }, [district, onLiveWeatherChange]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);

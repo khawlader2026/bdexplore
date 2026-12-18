@@ -18,6 +18,8 @@ import {
   Languages,
   PhoneCall,
   Navigation,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { ALL_DISTRICTS } from './data/districts';
@@ -37,6 +39,11 @@ import { EditorialGalleryAndFood } from './components/EditorialGalleryAndFood';
 import { TravelPassportSection } from './components/TravelPassportSection';
 import { TripPlannerSection } from './components/TripPlannerSection';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { SeasonSwitcher } from './components/SeasonSwitcher';
+import { HeritageDivider } from './components/HeritageDivider';
+import { AmbientSoundControl } from './components/AmbientSoundControl';
+import { SectionScrollRail } from './components/SectionScrollRail';
+import type { WeatherVisualKind } from './lib/liveWeather';
 import { useLanguage } from './lib/i18n';
 import {
   DEFAULT_ORIGIN_DHAKA,
@@ -48,6 +55,7 @@ import {
   subscribeAuth,
   signInWithGoogle,
   signOutUser,
+  getAuthErrorDetails,
   fetchUserBookmarks,
   addBookmarkToFirestore,
   removeBookmarkFromFirestore,
@@ -56,6 +64,7 @@ import {
   cancelBookingInFirestore,
   fetchUserQuizAttempts,
   saveQuizAttemptInFirestore,
+  type AuthErrorDetails,
   type HotelBookingRecord,
   type QuizAttemptRecord,
 } from './lib/firebase';
@@ -90,12 +99,15 @@ export default function App() {
   const { lang, toggleLang, tr, num } = useLanguage();
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<AuthErrorDetails | null>(null);
 
   const [activeDivision, setActiveDivision] = useState<DivisionId | 'all'>('all');
   const [activeTheme, setActiveTheme] = useState<TravelTheme>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedDistrict, setSelectedDistrict] = useState<District | null>(null);
   const [modalDistrict, setModalDistrict] = useState<District | null>(null);
+  const [liveWeatherKind, setLiveWeatherKind] = useState<WeatherVisualKind>('partly-cloudy');
   const [bookingTarget, setBookingTarget] = useState<{
     district: District;
     hotel: HotelOption;
@@ -524,10 +536,17 @@ export default function App() {
   };
 
   const handleGoogleSignIn = async () => {
+    if (isSigningIn) return;
+    setIsSigningIn(true);
+    setAuthError(null);
     try {
       await signInWithGoogle();
     } catch (err) {
-      console.error('Sign-in cancelled or failed:', err);
+      const details = getAuthErrorDetails(err);
+      console.error('Google Sign-In failed:', details.code, err);
+      setAuthError(details);
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
@@ -598,10 +617,19 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                className="px-4 py-2 rounded-xl btn-3d-emerald text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+                disabled={isSigningIn}
+                className="px-4 py-2 rounded-xl btn-3d-emerald text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-70"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>{tr('গুগল লগইন', 'Google Sign In')}</span>
+                {isSigningIn ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogIn className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isSigningIn
+                    ? tr('লগইন হচ্ছে...', 'Signing in...')
+                    : tr('গুগল লগইন', 'Google Sign In')}
+                </span>
               </button>
             )}
           </div>
@@ -781,12 +809,24 @@ export default function App() {
             </div>
           </div>
 
+          {/* Six-Season Bengal Theme Accent Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SeasonSwitcher />
+            <span className="text-[11px] text-[#9CB3AA]">
+              {tr(
+                'লাইভ বাংলাদেশ সময় ও আবহাওয়া অনুযায়ী ৩ডি মানচিত্রের আলো ও আবহ স্বয়ংক্রিয়ভাবে পরিবর্তিত হয়',
+                '3D map lighting and weather particles automatically mirror real-time Bangladesh conditions',
+              )}
+            </span>
+          </div>
+
           {/* 3D Interactive Bangladesh Map Viewport */}
           <BangladeshMap3D
             districts={ALL_DISTRICTS}
             selectedDistrict={selectedDistrict}
             activeDivision={activeDivision}
             bookmarkedIds={bookmarkedIds}
+            liveWeatherKind={liveWeatherKind}
             onSelectDistrict={(d) => setSelectedDistrict(d)}
             onOpenDistrictModal={(d) => setModalDistrict(d)}
           />
@@ -796,8 +836,11 @@ export default function App() {
             district={selectedDistrict ?? ALL_DISTRICTS[0]}
             compact
             onOpenFullGuide={(d) => setModalDistrict(d)}
+            onLiveWeatherChange={setLiveWeatherKind}
           />
         </section>
+
+        <HeritageDivider label={tr('দৃশ্যপট ও ঐতিহ্য', 'Heritage & Monograph')} />
 
         {/* Editorial Photography Gallery & Regional Culinary Heritage */}
         <EditorialGalleryAndFood
@@ -806,6 +849,8 @@ export default function App() {
             setModalDistrict(d);
           }}
         />
+
+        <HeritageDivider label={tr('৬৪ জেলার ডিরেক্টরি', '64 Districts Directory')} />
 
         {/* Full 64 Districts Directory */}
         <section id="districts-section" className="scroll-mt-24 space-y-6">
@@ -1125,6 +1170,8 @@ export default function App() {
           )}
         </section>
 
+        <HeritageDivider label={tr('ভ্রমণ পাসপোর্ট ও অর্জন', 'Travel Passport')} />
+
         {/* Interactive 64-District Travel Passport & Shareable Poster */}
         <TravelPassportSection
           districts={ALL_DISTRICTS}
@@ -1134,7 +1181,14 @@ export default function App() {
             setSelectedDistrict(d);
             setModalDistrict(d);
           }}
+          authUser={
+            user
+              ? { displayName: user.displayName, photoURL: user.photoURL }
+              : null
+          }
         />
+
+        <HeritageDivider label={tr('স্মার্ট ভ্রমণ পরিকল্পনা', 'Smart Itinerary')} />
 
         {/* Smart Multi-District Trip & Budget Planner */}
         <TripPlannerSection
@@ -1150,6 +1204,8 @@ export default function App() {
           }}
         />
 
+        <HeritageDivider label={tr('জ্ঞান ও ঐতিহ্য কুইজ', 'Heritage Quiz')} />
+
         {/* District-Based Quiz Arena */}
         <section id="quiz-section" className="scroll-mt-24">
           <QuizCenter
@@ -1157,6 +1213,8 @@ export default function App() {
             onSaveAttempt={handleSaveQuizAttempt}
           />
         </section>
+
+        <HeritageDivider label={tr('বুকমার্ক ও আবাসন', 'Bookmarks & Stays')} />
 
         {/* Bookmarks & Hotel/Resort Booking Hub */}
         <BookingsAndBookmarksView
@@ -1294,6 +1352,55 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Actionable Google Sign-In Error Notice (renders above modals) */}
+      <AnimatePresence>
+        {authError && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            role="alert"
+            className="fixed bottom-5 right-5 z-[60] max-w-md w-[calc(100vw-2.5rem)] rounded-2xl bg-[#1A0D0E]/95 border border-rose-400/45 shadow-2xl p-4 text-[#ECF5F1] space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="text-xs leading-relaxed">
+                  <div className="font-semibold text-rose-200">
+                    {tr('গুগল লগইন সমস্যা', 'Google Sign-In Issue')}
+                  </div>
+                  <p className="text-[#E6D5D6] mt-0.5">
+                    {lang === 'bn' ? authError.messageBn : authError.messageEn}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthError(null)}
+                aria-label={tr('বন্ধ করুন', 'Dismiss')}
+                className="p-1 rounded-lg text-rose-200/80 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 pl-6">
+              <span className="text-[11px] font-mono-num text-rose-300/80">
+                {authError.code}
+              </span>
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                className="px-3 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 hover:bg-rose-500/30 text-xs font-medium text-rose-100 cursor-pointer"
+              >
+                {tr('আবার চেষ্টা করুন', 'Try Again')}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <SectionScrollRail />
+      <AmbientSoundControl />
       <OfflineIndicator lang={lang} />
     </div>
   );

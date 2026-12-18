@@ -28,6 +28,7 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -97,7 +98,100 @@ export function subscribeAuth(callback: (user: User | null) => void) {
   return onAuthStateChanged(auth, callback);
 }
 
+export interface AuthErrorDetails {
+  code: string;
+  messageBn: string;
+  messageEn: string;
+  isCancelled: boolean;
+}
+
+export function getAuthErrorDetails(error: unknown): AuthErrorDetails {
+  const errObj = error as { code?: string; message?: string } | null;
+  const code = typeof errObj?.code === 'string' ? errObj.code : 'unknown';
+  const hostname =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : 'this domain';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return {
+        code,
+        isCancelled: false,
+        messageBn: `এই ডোমেইনটি (${hostname}) Firebase Auth-এ অনুমোদিত নয়। Firebase Console → Authentication → Settings → Authorized domains-এ "${hostname}" যোগ করুন।`,
+        messageEn: `This domain (${hostname}) is not authorized for Firebase Sign-In. Add "${hostname}" under Firebase Console → Authentication → Settings → Authorized domains.`,
+      };
+    case 'auth/popup-blocked':
+      return {
+        code,
+        isCancelled: false,
+        messageBn:
+          'ব্রাউজার লগইন পপ-আপ ব্লক করেছে। পপ-আপ অনুমতি দিন অথবা অ্যাপটি নতুন ট্যাবে খুলে আবার চেষ্টা করুন।',
+        messageEn:
+          'Sign-in popup was blocked by your browser. Allow popups for this site or open the app in a new tab and try again.',
+      };
+    case 'auth/popup-closed-by-user':
+      return {
+        code,
+        isCancelled: true,
+        messageBn: 'লগইন সম্পন্ন হওয়ার আগেই পপ-আপ উইন্ডো বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।',
+        messageEn: 'The sign-in popup was closed before completing login. Please try again.',
+      };
+    case 'auth/cancelled-popup-request':
+      return {
+        code,
+        isCancelled: true,
+        messageBn: 'আগের লগইন পপ-আপটি এখনো খোলা আছে। সেটি ব্যবহার করুন অথবা বন্ধ করে আবার চেষ্টা করুন।',
+        messageEn: 'A sign-in popup is already open. Complete or close it before trying again.',
+      };
+    case 'auth/operation-not-allowed':
+      return {
+        code,
+        isCancelled: false,
+        messageBn:
+          'Firebase Console-এ Google Sign-In চালু নেই। Authentication → Sign-in method থেকে Google সক্রিয় করুন।',
+        messageEn:
+          'Google Sign-In is disabled in Firebase Console. Enable Google under Authentication → Sign-in method.',
+      };
+    case 'auth/operation-not-supported-in-this-environment':
+    case 'auth/web-storage-unsupported':
+      return {
+        code,
+        isCancelled: false,
+        messageBn:
+          'এই ব্রাউজার বা ইন-অ্যাপ ভিউতে কুকি/স্টোরেজ সীমাবদ্ধ। অ্যাপটি Chrome বা Safari-এর নতুন ট্যাবে খুলে লগইন করুন।',
+        messageEn:
+          'Cookies or storage are blocked in this embedded browser. Open the app in a new Chrome or Safari tab to sign in.',
+      };
+    case 'auth/network-request-failed':
+      return {
+        code,
+        isCancelled: false,
+        messageBn: 'নেটওয়ার্ক সমস্যার কারণে গুগল লগইন ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ বা অ্যাড-ব্লকার চেক করে আবার চেষ্টা করুন।',
+        messageEn: 'Network error during Google Sign-In. Check your connection or ad-blocker and try again.',
+      };
+    case 'auth/internal-error':
+      return {
+        code,
+        isCancelled: false,
+        messageBn:
+          'গুগল লগইনে অভ্যন্তরীণ ত্রুটি হয়েছে। থার্ড-পার্টি কুকি চালু আছে কিনা দেখুন এবং নতুন ট্যাবে খুলে চেষ্টা করুন।',
+        messageEn:
+          'Internal error during Google Sign-In. Ensure third-party cookies are allowed or try opening in a new tab.',
+      };
+    default:
+      return {
+        code,
+        isCancelled: false,
+        messageBn: `গুগল লগইন সম্পন্ন হয়নি (${code})। আবার চেষ্টা করুন অথবা নতুন ট্যাবে অ্যাপটি খুলুন।`,
+        messageEn: `Google Sign-In failed (${code}). Please try again or open the app in a new tab.`,
+      };
+  }
+}
+
 export async function signInWithGoogle(): Promise<User> {
+  // Keep signInWithPopup synchronous with the user click gesture (no awaits before it)
+  // so browsers do not block the popup as non-user-initiated.
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }

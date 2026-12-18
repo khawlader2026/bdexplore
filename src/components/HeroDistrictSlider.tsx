@@ -96,6 +96,7 @@ export const HeroDistrictSlider: React.FC<HeroDistrictSliderProps> = ({
             className="absolute inset-0"
           >
             <img
+              key={`${currentDistrict.id}-${index}`}
               src={imgSrc}
               alt={`${currentDistrict.nameBn} — ${meta.landmarkCaptionBn}`}
               referrerPolicy="no-referrer"
@@ -106,7 +107,7 @@ export const HeroDistrictSlider: React.FC<HeroDistrictSliderProps> = ({
                   setImgFailed(true);
                 }
               }}
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${isPaused ? '' : 'animate-ken-burns'}`}
             />
           </motion.div>
         </AnimatePresence>

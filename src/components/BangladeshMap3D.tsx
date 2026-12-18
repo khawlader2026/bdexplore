@@ -15,10 +15,13 @@ import {
   Sparkles,
   Bookmark,
   CloudSun,
+  Clock,
+  CloudRain,
 } from 'lucide-react';
 import type { District, DivisionId } from '../data/types';
 import { DIVISION_MAP } from '../data/divisions';
 import { toBengaliDigits } from '../data/districts';
+import type { WeatherVisualKind } from '../lib/liveWeather';
 import {
   BANGLADESH_POLYGON,
   ISLANDS,
@@ -48,6 +51,16 @@ export { latLngToWorld };
 export type LightingPreset = 'morning' | 'noon' | 'golden' | 'night';
 export type MapLayerMode = 'all' | 'landmarks' | 'hills_coast' | 'bookmarked';
 
+export function detectBangladeshLightingPreset(): LightingPreset {
+  const now = new Date();
+  const utcHour = now.getUTCHours() + now.getUTCMinutes() / 60;
+  const bdHour = (utcHour + 6) % 24;
+  if (bdHour >= 5 && bdHour < 10) return 'morning';
+  if (bdHour >= 10 && bdHour < 16) return 'noon';
+  if (bdHour >= 16 && bdHour < 19) return 'golden';
+  return 'night';
+}
+
 // Pre-allocated math helpers for zero-GC animation loop
 const _boatPos = new THREE.Vector3();
 const _boatTan = new THREE.Vector3();
@@ -58,6 +71,7 @@ interface BangladeshMap3DProps {
   selectedDistrict: District | null;
   activeDivision: DivisionId | 'all';
   bookmarkedIds: Set<string>;
+  liveWeatherKind?: WeatherVisualKind;
   onSelectDistrict: (district: District) => void;
   onOpenDistrictModal: (district: District) => void;
 }
@@ -261,6 +275,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   selectedDistrict,
   activeDivision,
   bookmarkedIds,
+  liveWeatherKind = 'partly-cloudy',
   onSelectDistrict,
   onOpenDistrictModal,
 }) => {
@@ -270,7 +285,8 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
     x: number;
     y: number;
   } | null>(null);
-  const [lighting, setLighting] = useState<LightingPreset>('golden');
+  const [lighting, setLighting] = useState<LightingPreset>(() => detectBangladeshLightingPreset());
+  const [autoTimeSync, setAutoTimeSync] = useState<boolean>(true);
   const [layerMode, setLayerMode] = useState<MapLayerMode>('all');
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [showEnvironment, setShowEnvironment] = useState<boolean>(true);
@@ -282,6 +298,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   const activeDivRef = useRef<DivisionId | 'all'>(activeDivision);
   const bookmarkedRef = useRef<Set<string>>(bookmarkedIds);
   const lightingRef = useRef<LightingPreset>(lighting);
+  const weatherKindRef = useRef<WeatherVisualKind>(liveWeatherKind);
   const layerModeRef = useRef<MapLayerMode>(layerMode);
   const autoRotateRef = useRef<boolean>(autoRotate);
   const showEnvRef = useRef<boolean>(showEnvironment);
@@ -292,6 +309,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   activeDivRef.current = activeDivision;
   bookmarkedRef.current = bookmarkedIds;
   lightingRef.current = lighting;
+  weatherKindRef.current = liveWeatherKind;
   layerModeRef.current = layerMode;
   autoRotateRef.current = autoRotate;
   showEnvRef.current = showEnvironment;
@@ -1132,6 +1150,68 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
+    // 15b. Procedural Live Weather Atmospheric Layers (Rain streaks + Hill Mist)
+    const rainCount = 460;
+    const rainPositions = new Float32Array(rainCount * 6);
+    const rainSpeeds = new Float32Array(rainCount);
+    for (let i = 0; i < rainCount; i++) {
+      const rx = (Math.random() - 0.5) * 16;
+      const ry = Math.random() * 9.5 + 0.8;
+      const rz = (Math.random() - 0.5) * 19;
+      const base = i * 6;
+      rainPositions[base] = rx;
+      rainPositions[base + 1] = ry;
+      rainPositions[base + 2] = rz;
+      rainPositions[base + 3] = rx - 0.14;
+      rainPositions[base + 4] = ry - 0.62;
+      rainPositions[base + 5] = rz + 0.08;
+      rainSpeeds[i] = 7.5 + Math.random() * 4.5;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0xa5f3fc,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const rainLines = new THREE.LineSegments(rainGeo, rainMat);
+    rainLines.visible = false;
+    scene.add(rainLines);
+
+    const mistCount = 28;
+    const mistPositions = new Float32Array(mistCount * 3);
+    const mistSeeds: Array<{ x: number; z: number; y: number; speed: number; phase: number }> = [];
+    for (let i = 0; i < mistCount; i++) {
+      // Cluster mist gently across Sylhet, CHT hills, and northern river plains
+      const x = (Math.random() - 0.42) * 10;
+      const z = (Math.random() - 0.45) * 12;
+      const y = 1.45 + Math.random() * 1.4;
+      mistPositions[i * 3] = x;
+      mistPositions[i * 3 + 1] = y;
+      mistPositions[i * 3 + 2] = z;
+      mistSeeds.push({
+        x,
+        z,
+        y,
+        speed: 0.18 + Math.random() * 0.25,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    const mistGeo = new THREE.BufferGeometry();
+    mistGeo.setAttribute('position', new THREE.BufferAttribute(mistPositions, 3));
+    const mistMat = new THREE.PointsMaterial({
+      map: cloudTex,
+      color: 0xd1fae5,
+      size: 4.8,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+    });
+    const mistPoints = new THREE.Points(mistGeo, mistMat);
+    mistPoints.visible = false;
+    scene.add(mistPoints);
+
     function applyLightingMood(preset: LightingPreset) {
       if (preset === 'morning') {
         (scene.fog as THREE.FogExp2).color.setHex(0x1f3a44);
@@ -1232,6 +1312,59 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
           ce.cluster.position.z =
             ce.baseZ + Math.sin(elapsed * 0.15 + ce.phase) * 0.6;
         }
+      }
+
+      // Live weather particles: rain streaks & drifting valley mist
+      const wKind = weatherKindRef.current;
+      const isRaining = showEnvRef.current && (wKind === 'rain' || wKind === 'storm');
+      const isMisty = showEnvRef.current && (wKind === 'fog' || wKind === 'rain' || wKind === 'storm');
+      rainLines.visible = isRaining;
+      mistPoints.visible = isMisty;
+
+      const targetFogDensity =
+        wKind === 'fog' ? 0.025 : wKind === 'storm' ? 0.021 : wKind === 'rain' ? 0.018 : 0.012;
+      const fogObj = scene.fog as THREE.FogExp2;
+      fogObj.density = THREE.MathUtils.damp(fogObj.density, targetFogDensity, 2.2, delta);
+
+      if (isRaining) {
+        const attr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
+        const arr = attr.array as Float32Array;
+        const speedMult = wKind === 'storm' ? 1.45 : 1.0;
+        for (let i = 0; i < rainCount; i++) {
+          const base = i * 6;
+          const dy = rainSpeeds[i] * speedMult * delta;
+          arr[base + 1] -= dy;
+          arr[base + 4] -= dy;
+          if (arr[base + 1] < 0.45) {
+            const rx = (Math.random() - 0.5) * 16;
+            const ry = 8.5 + Math.random() * 2.5;
+            const rz = (Math.random() - 0.5) * 19;
+            arr[base] = rx;
+            arr[base + 1] = ry;
+            arr[base + 2] = rz;
+            arr[base + 3] = rx - 0.14;
+            arr[base + 4] = ry - 0.62;
+            arr[base + 5] = rz + 0.08;
+          }
+        }
+        attr.needsUpdate = true;
+        rainMat.opacity = wKind === 'storm' ? 0.56 : 0.36;
+        // Subtle storm lightning glint
+        if (wKind === 'storm' && Math.sin(elapsed * 2.7) * Math.sin(elapsed * 7.3) > 0.96) {
+          keyLight.intensity += 0.85;
+        }
+      }
+
+      if (isMisty) {
+        const attr = mistGeo.getAttribute('position') as THREE.BufferAttribute;
+        const arr = attr.array as Float32Array;
+        for (let i = 0; i < mistCount; i++) {
+          const s = mistSeeds[i];
+          arr[i * 3] = ((s.x + elapsed * s.speed + 8) % 16) - 8;
+          arr[i * 3 + 1] = s.y + Math.sin(elapsed * 0.4 + s.phase) * 0.18;
+        }
+        attr.needsUpdate = true;
+        mistMat.opacity = wKind === 'fog' ? 0.28 : 0.14;
       }
 
       // Smooth damped camera fly-to
@@ -1344,6 +1477,10 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
       boatHullGeo.dispose();
       boatCanopyGeo.dispose();
       boatLanternGeo.dispose();
+      rainGeo.dispose();
+      rainMat.dispose();
+      mistGeo.dispose();
+      mistMat.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -1370,8 +1507,23 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
       {/* Minimal Top-Left Viewport Identity & Active District Readout */}
       <div className="pointer-events-none absolute top-4 left-4 right-4 flex items-start justify-between gap-4">
         <div className="pointer-events-auto bg-[#0B1914]/90 border border-white/15 rounded-xl px-4 py-2.5 text-white max-w-md">
-          <div className="text-xs text-emerald-300/90 font-medium">
-            ইন্টারেক্টিভ ৩ডি মানচিত্র · ড্র্যাগ করে ঘোরান, পিনে ক্লিক করুন
+          <div className="text-xs text-emerald-300/90 font-medium flex flex-wrap items-center gap-1.5">
+            <span>ইন্টারেক্টিভ ৩ডি মানচিত্র · ড্র্যাগ করে ঘোরান, পিনে ক্লিক করুন</span>
+            {(liveWeatherKind === 'rain' || liveWeatherKind === 'storm' || liveWeatherKind === 'fog') && (
+              <>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <span className="inline-flex items-center gap-1 text-sky-300">
+                  <CloudRain className="w-3 h-3" />
+                  <span>
+                    {liveWeatherKind === 'fog'
+                      ? 'হালকা কুয়াশা'
+                      : liveWeatherKind === 'storm'
+                        ? 'বজ্রবৃষ্টি অ্যানিমেশন'
+                        : 'বৃষ্টি অ্যানিমেশন'}
+                  </span>
+                </span>
+              </>
+            )}
           </div>
           <div className="text-sm md:text-base font-semibold mt-0.5 flex items-center gap-2">
             {selectedDistrict ? (
@@ -1539,40 +1691,66 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setLighting('morning')}
+                onClick={() => {
+                  setAutoTimeSync(true);
+                  setLighting(detectBangladeshLightingPreset());
+                }}
+                title="বাংলাদেশের লাইভ সময় অনুযায়ী আলো"
+                className={`px-2 py-1.5 rounded-lg transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                  autoTimeSync ? 'bg-emerald-500/25 text-emerald-200' : 'hover:bg-white/10 text-slate-300'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>সময়</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoTimeSync(false);
+                  setLighting('morning');
+                }}
                 title="ভোরের আলো"
                 className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  lighting === 'morning' ? 'bg-amber-500/30 text-amber-200' : 'hover:bg-white/10 text-slate-300'
+                  !autoTimeSync && lighting === 'morning' ? 'bg-amber-500/30 text-amber-200' : 'hover:bg-white/10 text-slate-300'
                 }`}
               >
                 <Sunrise className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setLighting('noon')}
+                onClick={() => {
+                  setAutoTimeSync(false);
+                  setLighting('noon');
+                }}
                 title="দুপুরের আলো"
                 className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  lighting === 'noon' ? 'bg-sky-500/30 text-sky-200' : 'hover:bg-white/10 text-slate-300'
+                  !autoTimeSync && lighting === 'noon' ? 'bg-sky-500/30 text-sky-200' : 'hover:bg-white/10 text-slate-300'
                 }`}
               >
                 <Sun className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setLighting('golden')}
+                onClick={() => {
+                  setAutoTimeSync(false);
+                  setLighting('golden');
+                }}
                 title="গোধূলি আলো"
                 className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  lighting === 'golden' ? 'bg-orange-500/30 text-orange-200' : 'hover:bg-white/10 text-slate-300'
+                  !autoTimeSync && lighting === 'golden' ? 'bg-orange-500/30 text-orange-200' : 'hover:bg-white/10 text-slate-300'
                 }`}
               >
                 <Sunset className="w-4 h-4" />
               </button>
               <button
                 type="button"
-                onClick={() => setLighting('night')}
+                onClick={() => {
+                  setAutoTimeSync(false);
+                  setLighting('night');
+                }}
                 title="রাতের আলো ও শহর"
                 className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                  lighting === 'night' ? 'bg-indigo-500/30 text-sky-200' : 'hover:bg-white/10 text-slate-300'
+                  !autoTimeSync && lighting === 'night' ? 'bg-indigo-500/30 text-sky-200' : 'hover:bg-white/10 text-slate-300'
                 }`}
               >
                 <Moon className="w-4 h-4" />

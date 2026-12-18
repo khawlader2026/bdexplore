@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { motion, useScroll, useTransform } from 'motion/react';
 import { Utensils, ArrowUpRight, Compass, MapPin } from 'lucide-react';
 import type { District } from '../data/types';
 import { getDistrictById, toBengaliDigits } from '../data/districts';
@@ -136,10 +137,17 @@ export const EditorialGalleryAndFood: React.FC<EditorialGalleryAndFoodProps> = (
     if (d) onSelectDistrict(d);
   };
 
+  const galleryRef = useRef<HTMLElement | null>(null);
+  const { scrollYProgress } = useScroll({
+    target: galleryRef,
+    offset: ['start end', 'end start'],
+  });
+  const leadParallaxY = useTransform(scrollYProgress, [0, 1], ['-6%', '6%']);
+
   return (
     <div className="space-y-16">
       {/* Curatorial Visual Monograph — Twelve Distinct Districts */}
-      <section className="space-y-6">
+      <section ref={galleryRef} id="gallery-section" className="scroll-mt-24 space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-emerald-400/15">
           <div>
             <div className="text-xs text-emerald-400 font-medium flex items-center gap-1.5">
@@ -158,7 +166,7 @@ export const EditorialGalleryAndFood: React.FC<EditorialGalleryAndFoodProps> = (
           </div>
         </div>
 
-        {/* Tier 1: Two Interactive 3D-Tilt Lead Monograph Cards */}
+        {/* Tier 1: Two Interactive 3D-Tilt Lead Monograph Cards with Scroll Parallax */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {LEAD_STORIES.map((story, idx) => (
             <Tilt3DCard key={story.districtId} maxTiltDeg={5} className="h-72 md:h-80">
@@ -167,11 +175,12 @@ export const EditorialGalleryAndFood: React.FC<EditorialGalleryAndFoodProps> = (
                 onClick={() => openById(story.districtId)}
                 className="group relative w-full h-full rounded-2xl overflow-hidden card-3d text-left cursor-pointer"
               >
-                <img
+                <motion.img
                   src={story.image}
                   alt={story.titleBn}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  style={{ y: leadParallaxY }}
+                  className="w-full h-[116%] -top-[8%] relative object-cover transition-transform duration-500 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#040B08]/95 via-[#040B08]/40 to-[#040B08]/20 p-6 flex flex-col justify-between text-white">
                   <div className="flex items-center justify-between text-xs">
