@@ -236,6 +236,114 @@
         "comment",
         "createdAt"
       ]
+    },
+    "UserPassport": {
+      "title": "UserPassport",
+      "description": "A signed-in user's synced 64-district passport stamps, tasted foods, and display preferences (no base64 photos).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visitedIds": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "foodTastedIds": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "holderName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "holderFont": {
+          "type": "string",
+          "enum": ["galada", "tiro", "noto"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "visitedIds", "foodTastedIds", "holderName", "holderFont", "updatedAt"]
+    },
+    "UserDiaryNote": {
+      "title": "UserDiaryNote",
+      "description": "Private travel diary text note and date for a visited district (photos stay local-only).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "districtId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "districtId", "note", "date", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public zero-PII explorer ranking entry ordered by visited district count.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "visitedCount": {
+          "type": "integer"
+        },
+        "rankTitleBn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "badgesCount": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "displayName", "visitedCount", "rankTitleBn", "badgesCount", "updatedAt"]
     }
   },
   "firestore": {
@@ -254,6 +362,18 @@
     "/districts/{districtId}/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/DistrictReview" },
       "description": "Public traveler reviews and star ratings per district."
+    },
+    "/users/{userId}/profile/passport": {
+      "schema": { "$ref": "#/entities/UserPassport" },
+      "description": "Private synced passport stamps, tasted foods, and display name/font for a signed-in user."
+    },
+    "/users/{userId}/diary/{districtId}": {
+      "schema": { "$ref": "#/entities/UserDiaryNote" },
+      "description": "Private travel diary text notes and visit dates per visited district."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public explorer ranking entries without any PII."
     }
   }
 }

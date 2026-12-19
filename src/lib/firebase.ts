@@ -10,10 +10,12 @@ import {
 import {
   getFirestore,
   doc,
+  getDoc,
   getDocFromServer,
   collection,
   query,
   where,
+  orderBy,
   limit,
   getDocs,
   setDoc,
@@ -534,4 +536,200 @@ export async function deleteDistrictReviewFromFirestore(
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export type SyncedHolderFont = 'galada' | 'tiro' | 'noto';
+
+export interface UserPassportRecord {
+  userId: string;
+  visitedIds: string[];
+  foodTastedIds: string[];
+  holderName: string;
+  holderFont: SyncedHolderFont;
+  updatedAt?: string;
+}
+
+export interface UserDiaryNoteRecord {
+  userId: string;
+  districtId: string;
+  note: string;
+  date: string;
+  updatedAt?: string;
+}
+
+export interface LeaderboardEntryRecord {
+  userId: string;
+  displayName: string;
+  visitedCount: number;
+  rankTitleBn: string;
+  badgesCount: number;
+  updatedAt?: string;
+}
+
+export async function fetchUserPassport(userId: string): Promise<UserPassportRecord | null> {
+  const path = `users/${userId}/profile/passport`;
+  try {
+    const snap = await getDoc(doc(db, 'users', userId, 'profile', 'passport'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    const fontRaw = String(data.holderFont || 'galada');
+    const holderFont: SyncedHolderFont =
+      fontRaw === 'tiro' || fontRaw === 'noto' ? fontRaw : 'galada';
+    return {
+      userId: String(data.userId),
+      visitedIds: Array.isArray(data.visitedIds)
+        ? data.visitedIds.slice(0, 64).map((x) => String(x))
+        : [],
+      foodTastedIds: Array.isArray(data.foodTastedIds)
+        ? data.foodTastedIds.slice(0, 64).map((x) => String(x))
+        : [],
+      holderName: typeof data.holderName === 'string' ? data.holderName.slice(0, 60) : '',
+      holderFont,
+      updatedAt: formatTimestamp(data.updatedAt),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveUserPassport(
+  userId: string,
+  input: {
+    visitedIds: string[];
+    foodTastedIds: string[];
+    holderName: string;
+    holderFont: SyncedHolderFont;
+  },
+): Promise<void> {
+  const path = `users/${userId}/profile/passport`;
+  const visitedClean = Array.from(new Set(input.visitedIds))
+    .map((id) => id.replace(/[^a-z0-9-]/g, '').slice(0, 64))
+    .filter(Boolean)
+    .slice(0, 64);
+  const foodClean = Array.from(new Set(input.foodTastedIds))
+    .map((id) => id.replace(/[^a-z0-9-]/g, '').slice(0, 64))
+    .filter(Boolean)
+    .slice(0, 64);
+
+  try {
+    await setDoc(doc(db, 'users', userId, 'profile', 'passport'), {
+      userId,
+      visitedIds: visitedClean,
+      foodTastedIds: foodClean,
+      holderName: input.holderName.trim().slice(0, 60),
+      holderFont: input.holderFont,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchUserDiaryNotes(userId: string): Promise<UserDiaryNoteRecord[]> {
+  const path = `users/${userId}/diary`;
+  try {
+    const q = query(
+      collection(db, path),
+      where('userId', '==', userId),
+      limit(64),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        userId: String(data.userId),
+        districtId: String(data.districtId),
+        note: typeof data.note === 'string' ? data.note : '',
+        date: typeof data.date === 'string' ? data.date : '',
+        updatedAt: formatTimestamp(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveUserDiaryNote(
+  userId: string,
+  districtId: string,
+  input: { note: string; date: string },
+): Promise<void> {
+  const safeDistrictId = districtId.replace(/[^a-z0-9-]/g, '').slice(0, 64);
+  const path = `users/${userId}/diary/${safeDistrictId}`;
+  try {
+    await setDoc(doc(db, 'users', userId, 'diary', safeDistrictId), {
+      userId,
+      districtId: safeDistrictId,
+      note: input.note.trim().slice(0, 600),
+      date: input.date.trim().slice(0, 32),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUserDiaryNote(
+  userId: string,
+  districtId: string,
+): Promise<void> {
+  const safeDistrictId = districtId.replace(/[^a-z0-9-]/g, '').slice(0, 64);
+  const path = `users/${userId}/diary/${safeDistrictId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'diary', safeDistrictId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertLeaderboardEntry(
+  userId: string,
+  input: {
+    displayName: string;
+    visitedCount: number;
+    rankTitleBn: string;
+    badgesCount: number;
+  },
+): Promise<void> {
+  const path = `leaderboard/${userId}`;
+  try {
+    await setDoc(doc(db, 'leaderboard', userId), {
+      userId,
+      displayName: input.displayName.trim().slice(0, 60) || 'ভ্রমণকারী',
+      visitedCount: Math.max(0, Math.min(64, Math.round(input.visitedCount))),
+      rankTitleBn: input.rankTitleBn.trim().slice(0, 60) || 'নবীন ভ্রমণকারী',
+      badgesCount: Math.max(0, Math.min(20, Math.round(input.badgesCount))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchTopExplorers(maxItems = 12): Promise<LeaderboardEntryRecord[]> {
+  const path = 'leaderboard';
+  try {
+    const q = query(
+      collection(db, path),
+      where('visitedCount', '>=', 0),
+      where('visitedCount', '<=', 64),
+      orderBy('visitedCount', 'desc'),
+      limit(Math.max(1, Math.min(30, maxItems))),
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        userId: String(data.userId),
+        displayName: String(data.displayName),
+        visitedCount: Number(data.visitedCount),
+        rankTitleBn: String(data.rankTitleBn),
+        badgesCount: Number(data.badgesCount ?? 0),
+        updatedAt: formatTimestamp(data.updatedAt),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
 

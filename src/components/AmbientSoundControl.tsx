@@ -40,7 +40,7 @@ export const AmbientSoundControl: React.FC = () => {
   const activeMeta = MODES.find((m) => m.id === mode);
 
   return (
-    <div className="fixed bottom-4 left-4 z-40 flex flex-col items-start gap-2">
+    <div className="fixed bottom-20 md:bottom-4 left-4 z-40 flex flex-col items-start gap-2">
       {open && (
         <div className="w-60 surface-3d rounded-2xl p-3.5 text-[#ECF5F1] space-y-3 shadow-2xl">
           <div className="flex items-center justify-between text-xs">

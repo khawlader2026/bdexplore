@@ -38,12 +38,24 @@ import { SeasonalWeatherWidget } from './components/SeasonalWeatherWidget';
 import { EditorialGalleryAndFood } from './components/EditorialGalleryAndFood';
 import { TravelPassportSection } from './components/TravelPassportSection';
 import { TripPlannerSection } from './components/TripPlannerSection';
+import { FoodPassportSection } from './components/FoodPassportSection';
+import { SmartPackingChecklist } from './components/SmartPackingChecklist';
+import { MonthlyTravelCalendar } from './components/MonthlyTravelCalendar';
+import { DistrictCompareSection } from './components/DistrictCompareSection';
+import { TravelScrapbookSection } from './components/TravelScrapbookSection';
+import { TravelTimelineSection } from './components/TravelTimelineSection';
+import { ExpenseSettlementTracker } from './components/ExpenseSettlementTracker';
+import { FestivalGuideSection } from './components/FestivalGuideSection';
+import { PermitEmergencyCardSection } from './components/PermitEmergencyCardSection';
+import { MobileBottomNav, type HubTabId } from './components/MobileBottomNav';
+import { DataBackupCard } from './components/DataBackupCard';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { SeasonSwitcher } from './components/SeasonSwitcher';
 import { HeritageDivider } from './components/HeritageDivider';
 import { AmbientSoundControl } from './components/AmbientSoundControl';
 import { SectionScrollRail } from './components/SectionScrollRail';
 import type { WeatherVisualKind } from './lib/liveWeather';
+import { countUnlockedBadges } from './lib/explorerBadges';
 import { useLanguage } from './lib/i18n';
 import {
   DEFAULT_ORIGIN_DHAKA,
@@ -64,17 +76,30 @@ import {
   cancelBookingInFirestore,
   fetchUserQuizAttempts,
   saveQuizAttemptInFirestore,
+  fetchUserPassport,
+  saveUserPassport,
+  upsertLeaderboardEntry,
   type AuthErrorDetails,
   type HotelBookingRecord,
   type QuizAttemptRecord,
+  type SyncedHolderFont,
 } from './lib/firebase';
 
 const LOCAL_BOOKMARKS_KEY = 'bd64_bookmarks';
 const LOCAL_BOOKINGS_KEY = 'bd64_bookings';
 const LOCAL_QUIZ_KEY = 'bd64_quiz_attempts';
 const LOCAL_VISITED_KEY = 'bd64_visited';
+const LOCAL_FOOD_TASTED_KEY = 'bd64_food_tasted';
 const LOCAL_TRIP_KEY = 'bd64_trip';
 const LOCAL_ORIGIN_KEY = 'bd64_origin';
+
+function getRankTitleForSync(count: number): string {
+  if (count >= 64) return 'ষোলো আনা পরিব্রাজক (৬৪/৬৪)';
+  if (count >= 32) return 'মহাদেশীয় অভিযাত্রী';
+  if (count >= 16) return 'বাংলার রত্ন অন্বেষী';
+  if (count >= 5) return 'নদীমাতৃক পথিক';
+  return 'নবীন বাংলাদেশ ভ্রমণকারী';
+}
 
 type TravelTheme = 'all' | 'hills' | 'coast' | 'haor_river' | 'heritage';
 
@@ -103,6 +128,8 @@ export default function App() {
   const [authError, setAuthError] = useState<AuthErrorDetails | null>(null);
 
   const [activeDivision, setActiveDivision] = useState<DivisionId | 'all'>('all');
+  const [activeHubTab, setActiveHubTab] = useState<HubTabId>('explore');
+  const [backupVersion, setBackupVersion] = useState<number>(0);
   const [activeTheme, setActiveTheme] = useState<TravelTheme>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedDistrict, setSelectedDistrict] = useState<District | null>(null);
@@ -167,6 +194,27 @@ export default function App() {
     }
   });
 
+  const [foodTastedIds, setFoodTastedIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_FOOD_TASTED_KEY);
+      return raw ? new Set(JSON.parse(raw)) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
+
+  const [passportCloudReady, setPassportCloudReady] = useState<boolean>(false);
+  const [passportCloudSynced, setPassportCloudSynced] = useState<boolean>(false);
+  const [syncedPassportMeta, setSyncedPassportMeta] = useState<{
+    holderName: string;
+    holderFont: SyncedHolderFont;
+  } | null>(null);
+  const [passportMeta, setPassportMeta] = useState<{
+    holderName: string;
+    holderFont: SyncedHolderFont;
+  }>({ holderName: '', holderFont: 'galada' });
+  const [leaderboardRefreshSignal, setLeaderboardRefreshSignal] = useState<number>(0);
+
   const [tripDistrictIds, setTripDistrictIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_TRIP_KEY);
@@ -181,6 +229,11 @@ export default function App() {
     const unsub = subscribeAuth((u) => {
       setUser(u);
       setAuthReady(true);
+      if (!u) {
+        setPassportCloudReady(false);
+        setPassportCloudSynced(false);
+        setSyncedPassportMeta(null);
+      }
     });
     return unsub;
   }, []);
@@ -191,10 +244,11 @@ export default function App() {
 
     async function loadCloudState(uid: string) {
       try {
-        const [bm, bk, qa] = await Promise.all([
+        const [bm, bk, qa, cp] = await Promise.all([
           fetchUserBookmarks(uid),
           fetchUserBookings(uid),
           fetchUserQuizAttempts(uid),
+          fetchUserPassport(uid).catch(() => null),
         ]);
         if (!active) return;
         if (bm.length > 0) {
@@ -202,8 +256,20 @@ export default function App() {
         }
         setBookings(bk);
         setQuizAttempts(qa);
+
+        if (cp) {
+          setVisitedIds((prev) => new Set([...prev, ...cp.visitedIds]));
+          setFoodTastedIds((prev) => new Set([...prev, ...cp.foodTastedIds]));
+          setSyncedPassportMeta({
+            holderName: cp.holderName,
+            holderFont: cp.holderFont,
+          });
+          setPassportCloudSynced(true);
+        }
       } catch (err) {
         console.error('Failed loading user state:', err);
+      } finally {
+        if (active) setPassportCloudReady(true);
       }
     }
 
@@ -212,6 +278,40 @@ export default function App() {
       active = false;
     };
   }, [authReady, user]);
+
+  // Debounced cloud sync for passport stamps, tasted foods, and public leaderboard
+  useEffect(() => {
+    if (!user || !passportCloudReady) return;
+    const timer = window.setTimeout(async () => {
+      const effectiveName = (
+        passportMeta.holderName.trim() ||
+        user.displayName?.trim() ||
+        'ভ্রমণকারী'
+      ).slice(0, 60);
+      try {
+        await Promise.all([
+          saveUserPassport(user.uid, {
+            visitedIds: [...visitedIds],
+            foodTastedIds: [...foodTastedIds],
+            holderName: passportMeta.holderName,
+            holderFont: passportMeta.holderFont,
+          }),
+          upsertLeaderboardEntry(user.uid, {
+            displayName: effectiveName,
+            visitedCount: visitedIds.size,
+            rankTitleBn: getRankTitleForSync(visitedIds.size),
+            badgesCount: countUnlockedBadges(visitedIds),
+          }),
+        ]);
+        setPassportCloudSynced(true);
+        setLeaderboardRefreshSignal((n) => n + 1);
+      } catch {
+        // Keep local progress gracefully if offline or email unverified
+      }
+    }, 950);
+
+    return () => window.clearTimeout(timer);
+  }, [user, passportCloudReady, visitedIds, foodTastedIds, passportMeta]);
 
   // Persist local guest fallback
   useEffect(() => {
@@ -235,6 +335,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(LOCAL_VISITED_KEY, JSON.stringify([...visitedIds]));
   }, [visitedIds]);
+
+  useEffect(() => {
+    localStorage.setItem(LOCAL_FOOD_TASTED_KEY, JSON.stringify([...foodTastedIds]));
+  }, [foodTastedIds]);
 
   useEffect(() => {
     localStorage.setItem(LOCAL_TRIP_KEY, JSON.stringify(tripDistrictIds));
@@ -381,6 +485,15 @@ export default function App() {
     });
   };
 
+  const handleToggleFoodTasted = (districtId: string) => {
+    setFoodTastedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(districtId)) next.delete(districtId);
+      else next.add(districtId);
+      return next;
+    });
+  };
+
   const handleToggleTripDistrict = (districtId: string) => {
     setTripDistrictIds((prev) =>
       prev.includes(districtId)
@@ -389,12 +502,51 @@ export default function App() {
     );
   };
 
+  const switchHubTab = (tab: HubTabId, sectionId?: string) => {
+    setActiveHubTab(tab);
+    window.setTimeout(() => {
+      if (sectionId) {
+        document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 60);
+  };
+
+  const handleDataRestored = () => {
+    try {
+      const readSet = (key: string, fallback: string[]) => {
+        const raw = localStorage.getItem(key);
+        return raw ? new Set<string>(JSON.parse(raw) as string[]) : new Set<string>(fallback);
+      };
+      setVisitedIds(readSet(LOCAL_VISITED_KEY, ['dhaka']));
+      setFoodTastedIds(readSet(LOCAL_FOOD_TASTED_KEY, []));
+      setBookmarkedIds(readSet(LOCAL_BOOKMARKS_KEY, ['dhaka', 'coxs-bazar', 'sylhet']));
+      const bkRaw = localStorage.getItem(LOCAL_BOOKINGS_KEY);
+      if (bkRaw) setBookings(JSON.parse(bkRaw) as HotelBookingRecord[]);
+      const qaRaw = localStorage.getItem(LOCAL_QUIZ_KEY);
+      if (qaRaw) setQuizAttempts(JSON.parse(qaRaw) as QuizAttemptRecord[]);
+      const tripRaw = localStorage.getItem(LOCAL_TRIP_KEY);
+      if (tripRaw) setTripDistrictIds(JSON.parse(tripRaw) as string[]);
+      const orgRaw = localStorage.getItem(LOCAL_ORIGIN_KEY);
+      if (orgRaw) {
+        const parsed = JSON.parse(orgRaw) as OriginPoint;
+        if (parsed && typeof parsed.lat === 'number' && typeof parsed.lng === 'number') {
+          setOrigin(parsed);
+        }
+      }
+    } catch {
+      // ignore invalid stored entries
+    }
+    setBackupVersion((v) => v + 1);
+  };
+
   const handleSurpriseDistrict = () => {
     const candidates = SURPRISE_GEMS.filter((id) => id !== selectedDistrict?.id);
     const pickId = candidates[Math.floor(Math.random() * candidates.length)] ?? 'sylhet';
     const picked = ALL_DISTRICTS.find((d) => d.id === pickId) ?? ALL_DISTRICTS[0];
     setSelectedDistrict(picked);
-    document.getElementById('map-section')?.scrollIntoView({ behavior: 'smooth' });
+    switchHubTab('explore', 'map-section');
   };
 
   const handleToggleBookmark = async (district: District) => {
@@ -553,52 +705,47 @@ export default function App() {
   const jumpToDivision = (divId: DivisionId) => {
     setActiveDivision(divId);
     setSelectedDistrict(null);
-    document.getElementById('districts-section')?.scrollIntoView({ behavior: 'smooth' });
+    switchHubTab('explore', 'districts-section');
   };
 
+  const hubTabItems: Array<{ id: HubTabId; bn: string; en: string }> = [
+    { id: 'explore', bn: 'মানচিত্র ও জেলা', en: 'Map & Districts' },
+    { id: 'passport', bn: `পাসপোর্ট ও স্মৃতি (${num(visitedIds.size)})`, en: `Passport (${visitedIds.size})` },
+    { id: 'planner', bn: 'প্ল্যানার ও খরচ', en: 'Planner & Costs' },
+    { id: 'culture', bn: 'উৎসব ও কুইজ', en: 'Culture & Quiz' },
+  ];
+
   return (
-    <div className="min-h-screen bg-topographic-canvas text-[#ECF5F1] flex flex-col">
+    <div className="min-h-screen bg-topographic-canvas text-[#ECF5F1] flex flex-col pb-16 md:pb-0">
       {/* Strict 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-[#050F0B]/95 border-b border-emerald-400/15 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.85)]">
         <div className="max-w-[1320px] mx-auto px-4 md:px-8 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#map-section"
-            className="font-display text-xl font-bold tracking-tight text-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0"
+          <button
+            type="button"
+            onClick={() => switchHubTab('explore', 'map-section')}
+            className="font-display text-xl font-bold tracking-tight text-emerald-400 hover:text-emerald-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {tr('বাংলাদেশ ৬৪', 'Bangladesh 64')}
-          </a>
+          </button>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#9CB3AA]">
-            <a
-              href="#map-section"
-              className="py-1 border-b border-transparent hover:border-emerald-400/60 hover:text-[#ECF5F1] transition-colors whitespace-nowrap shrink-0"
-            >
-              {tr('৩ডি মানচিত্র', '3D Map')}
-            </a>
-            <a
-              href="#districts-section"
-              className="py-1 border-b border-transparent hover:border-emerald-400/60 hover:text-[#ECF5F1] transition-colors whitespace-nowrap shrink-0"
-            >
-              {tr('৬৪ জেলা', '64 Districts')}
-            </a>
-            <a
-              href="#passport-section"
-              className="py-1 border-b border-transparent hover:border-emerald-400/60 hover:text-[#ECF5F1] transition-colors whitespace-nowrap shrink-0"
-            >
-              {tr('ভ্রমণ পাসপোর্ট', 'Passport')} ({num(visitedIds.size)})
-            </a>
-            <a
-              href="#planner-section"
-              className="py-1 border-b border-transparent hover:border-emerald-400/60 hover:text-[#ECF5F1] transition-colors whitespace-nowrap shrink-0"
-            >
-              {tr('ট্রিপ প্ল্যানার', 'Trip Planner')}
-            </a>
-            <a
-              href="#booking-section"
-              className="py-1 border-b border-transparent hover:border-emerald-400/60 hover:text-[#ECF5F1] transition-colors whitespace-nowrap shrink-0"
-            >
-              {tr('হোটেল ও কুইজ', 'Hotels & Quiz')}
-            </a>
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9CB3AA]">
+            {hubTabItems.map((tab) => {
+              const isActive = activeHubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => switchHubTab(tab.id)}
+                  className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isActive
+                      ? 'border-amber-400 text-[#ECF5F1] font-semibold'
+                      : 'border-transparent hover:border-emerald-400/50 hover:text-[#ECF5F1]'
+                  }`}
+                >
+                  {lang === 'bn' ? tab.bn : tab.en}
+                </button>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -636,7 +783,30 @@ export default function App() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1320px] w-full mx-auto px-4 md:px-8 py-7 md:py-10 space-y-16">
+      <main className="flex-1 max-w-[1320px] w-full mx-auto px-4 md:px-8 py-6 md:py-9 space-y-12">
+        {/* Clean 4-Hub Segmented Bar */}
+        <div className="well-3d rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto">
+          {hubTabItems.map((tab) => {
+            const isActive = activeHubTab === tab.id;
+            return (
+              <button
+                key={`hub_${tab.id}`}
+                type="button"
+                onClick={() => switchHubTab(tab.id)}
+                className={`flex-1 min-w-[125px] px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  isActive
+                    ? 'btn-3d-emerald text-white'
+                    : 'text-[#9CB3AA] hover:text-[#ECF5F1] hover:bg-white/5'
+                }`}
+              >
+                {lang === 'bn' ? tab.bn : tab.en}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* HUB 1: Explore (3D Map + Live Weather + 64 Districts + District Compare) */}
+        <div className={activeHubTab === 'explore' ? 'space-y-16' : 'hidden'}>
         {/* Hero + KPI Index Strip + 3D Interactive Bangladesh Map */}
         <section id="map-section" className="scroll-mt-20 space-y-7">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-stretch">
@@ -840,34 +1010,6 @@ export default function App() {
             onLiveWeatherChange={setLiveWeatherKind}
           />
         </section>
-
-        <HeritageDivider label={tr('ভ্রমণ পাসপোর্ট ও অর্জন', 'Travel Passport')} />
-
-        {/* Interactive 64-District Travel Passport & Shareable Poster */}
-        <TravelPassportSection
-          districts={ALL_DISTRICTS}
-          visitedIds={visitedIds}
-          onToggleVisited={handleToggleVisited}
-          onSelectDistrict={(d) => {
-            setSelectedDistrict(d);
-            setModalDistrict(d);
-          }}
-          authUser={
-            user
-              ? { displayName: user.displayName, photoURL: user.photoURL }
-              : null
-          }
-        />
-
-        <HeritageDivider label={tr('দৃশ্যপট ও ঐতিহ্য', 'Heritage & Monograph')} />
-
-        {/* Editorial Photography Gallery & Regional Culinary Heritage */}
-        <EditorialGalleryAndFood
-          onSelectDistrict={(d) => {
-            setSelectedDistrict(d);
-            setModalDistrict(d);
-          }}
-        />
 
         <HeritageDivider label={tr('৬৪ জেলার ডিরেক্টরি', '64 Districts Directory')} />
 
@@ -1189,50 +1331,177 @@ export default function App() {
           )}
         </section>
 
-        <HeritageDivider label={tr('স্মার্ট ভ্রমণ পরিকল্পনা', 'Smart Itinerary')} />
+        <HeritageDivider label={tr('জেলা তুলনা টুল', 'District Comparison')} />
 
-        {/* Smart Multi-District Trip & Budget Planner */}
-        <TripPlannerSection
+        <DistrictCompareSection
           districts={ALL_DISTRICTS}
           origin={origin}
           tripDistrictIds={tripDistrictIds}
           onToggleTripDistrict={handleToggleTripDistrict}
-          onSetTripDistricts={setTripDistrictIds}
-          onBookHotel={(district, hotel) => setBookingTarget({ district, hotel })}
           onInspectDistrict={(d) => {
             setSelectedDistrict(d);
             setModalDistrict(d);
           }}
         />
+        </div>
 
-        <HeritageDivider label={tr('জ্ঞান ও ঐতিহ্য কুইজ', 'Heritage Quiz')} />
+        {/* HUB 2: Passport & Memories (Passport + Badges + Leaderboard + Scrapbook + Timeline + Food + Backup) */}
+        {activeHubTab === 'passport' && (
+          <div className="space-y-16">
+            <TravelPassportSection
+              key={`passport_${backupVersion}`}
+              districts={ALL_DISTRICTS}
+              visitedIds={visitedIds}
+              onToggleVisited={handleToggleVisited}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+              authUser={
+                user
+                  ? { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL }
+                  : null
+              }
+              cloudSynced={passportCloudSynced}
+              syncedMeta={syncedPassportMeta}
+              leaderboardRefreshSignal={leaderboardRefreshSignal}
+              onMetaChange={setPassportMeta}
+              onSignIn={handleGoogleSignIn}
+            />
 
-        {/* District-Based Quiz Arena */}
-        <section id="quiz-section" className="scroll-mt-24">
-          <QuizCenter
-            districts={ALL_DISTRICTS}
-            onSaveAttempt={handleSaveQuizAttempt}
-          />
-        </section>
+            <HeritageDivider label={tr('স্ক্র্যাপবুক ও পোস্টকার্ড', 'Scrapbook & Postcards')} />
 
-        <HeritageDivider label={tr('বুকমার্ক ও আবাসন', 'Bookmarks & Stays')} />
+            <TravelScrapbookSection
+              key={`scrapbook_${backupVersion}`}
+              districts={ALL_DISTRICTS}
+              visitedIds={visitedIds}
+              holderName={passportMeta.holderName || user?.displayName || undefined}
+            />
 
-        {/* Bookmarks & Hotel/Resort Booking Hub */}
-        <BookingsAndBookmarksView
-          districts={ALL_DISTRICTS}
-          bookmarkedIds={bookmarkedIds}
-          bookings={bookings}
-          quizAttempts={quizAttempts}
-          isSignedIn={Boolean(user)}
-          onSelectDistrict={(d) => {
-            setSelectedDistrict(d);
-            setModalDistrict(d);
-          }}
-          onToggleBookmark={handleToggleBookmark}
-          onOpenBookingModal={(district, hotel) => setBookingTarget({ district, hotel })}
-          onCancelBooking={handleCancelBooking}
-          onSignIn={handleGoogleSignIn}
-        />
+            <HeritageDivider label={tr('ভ্রমণ টাইমলাইন', 'Travel Timeline')} />
+
+            <TravelTimelineSection
+              key={`timeline_${backupVersion}`}
+              districts={ALL_DISTRICTS}
+              visitedIds={visitedIds}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <HeritageDivider label={tr('ফুড পাসপোর্ট', 'Food Passport')} />
+
+            <FoodPassportSection
+              districts={ALL_DISTRICTS}
+              foodTastedIds={foodTastedIds}
+              onToggleFoodTasted={handleToggleFoodTasted}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <HeritageDivider label={tr('ব্যাকআপ ও সুরক্ষা', 'Backup & Restore')} />
+
+            <DataBackupCard onRestored={handleDataRestored} />
+          </div>
+        )}
+
+        {/* HUB 3: Planner & Costs (Trip Planner + Splitter + Who-Owes-Whom + Packing + Permits + Bookings) */}
+        {activeHubTab === 'planner' && (
+          <div className="space-y-16">
+            <TripPlannerSection
+              districts={ALL_DISTRICTS}
+              origin={origin}
+              tripDistrictIds={tripDistrictIds}
+              onToggleTripDistrict={handleToggleTripDistrict}
+              onSetTripDistricts={setTripDistrictIds}
+              onBookHotel={(district, hotel) => setBookingTarget({ district, hotel })}
+              onInspectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <ExpenseSettlementTracker key={`expenses_${backupVersion}`} />
+
+            <SmartPackingChecklist
+              key={`packing_${backupVersion}`}
+              district={selectedDistrict ?? ALL_DISTRICTS[0]}
+              liveWeatherKind={liveWeatherKind}
+            />
+
+            <HeritageDivider label={tr('পারমিট ও জরুরি কার্ড', 'Permits & Safety')} />
+
+            <PermitEmergencyCardSection
+              districts={ALL_DISTRICTS}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <HeritageDivider label={tr('বুকমার্ক ও আবাসন', 'Bookmarks & Stays')} />
+
+            <BookingsAndBookmarksView
+              districts={ALL_DISTRICTS}
+              bookmarkedIds={bookmarkedIds}
+              bookings={bookings}
+              quizAttempts={quizAttempts}
+              isSignedIn={Boolean(user)}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+              onToggleBookmark={handleToggleBookmark}
+              onOpenBookingModal={(district, hotel) => setBookingTarget({ district, hotel })}
+              onCancelBooking={handleCancelBooking}
+              onSignIn={handleGoogleSignIn}
+            />
+          </div>
+        )}
+
+        {/* HUB 4: Culture & Quiz (Editorial Gallery + Monthly Calendar + Festivals + Quiz Arena) */}
+        {activeHubTab === 'culture' && (
+          <div className="space-y-16">
+            <EditorialGalleryAndFood
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <HeritageDivider label={tr('মাসভিত্তিক ভ্রমণ ক্যালেন্ডার', 'Monthly Calendar')} />
+
+            <MonthlyTravelCalendar
+              districts={ALL_DISTRICTS}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <HeritageDivider label={tr('উৎসব ও মেলা নির্দেশিকা', 'Festivals & Fairs')} />
+
+            <FestivalGuideSection
+              districts={ALL_DISTRICTS}
+              onSelectDistrict={(d) => {
+                setSelectedDistrict(d);
+                setModalDistrict(d);
+              }}
+            />
+
+            <HeritageDivider label={tr('জ্ঞান ও ঐতিহ্য কুইজ', 'Heritage Quiz')} />
+
+            <section id="quiz-section" className="scroll-mt-24">
+              <QuizCenter
+                districts={ALL_DISTRICTS}
+                onSaveAttempt={handleSaveQuizAttempt}
+              />
+            </section>
+          </div>
+        )}
       </main>
 
       {/* Architectural Dark 3D Footer & Emergency Helpline Strip */}
@@ -1275,24 +1544,24 @@ export default function App() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-5 text-xs text-[#9CB3AA]">
-              <a href="#map-section" className="hover:text-emerald-300 transition-colors">
+              <button type="button" onClick={() => switchHubTab('explore', 'map-section')} className="hover:text-emerald-300 transition-colors cursor-pointer">
                 {tr('৩ডি মানচিত্র', '3D Map')}
-              </a>
-              <a href="#districts-section" className="hover:text-emerald-300 transition-colors">
+              </button>
+              <button type="button" onClick={() => switchHubTab('explore', 'districts-section')} className="hover:text-emerald-300 transition-colors cursor-pointer">
                 {tr('৬৪ জেলা', '64 Districts')}
-              </a>
-              <a href="#passport-section" className="hover:text-emerald-300 transition-colors">
+              </button>
+              <button type="button" onClick={() => switchHubTab('passport', 'passport-section')} className="hover:text-emerald-300 transition-colors cursor-pointer">
                 {tr('ভ্রমণ পাসপোর্ট', 'Passport')}
-              </a>
-              <a href="#planner-section" className="hover:text-emerald-300 transition-colors">
+              </button>
+              <button type="button" onClick={() => switchHubTab('planner', 'planner-section')} className="hover:text-emerald-300 transition-colors cursor-pointer">
                 {tr('ট্রিপ প্ল্যানার', 'Trip Planner')}
-              </a>
-              <a href="#booking-section" className="hover:text-emerald-300 transition-colors">
+              </button>
+              <button type="button" onClick={() => switchHubTab('planner', 'booking-section')} className="hover:text-emerald-300 transition-colors cursor-pointer">
                 {tr('হোটেল বুকিং', 'Hotel Bookings')}
-              </a>
-              <a href="#quiz-section" className="hover:text-emerald-300 transition-colors">
+              </button>
+              <button type="button" onClick={() => switchHubTab('culture', 'quiz-section')} className="hover:text-emerald-300 transition-colors cursor-pointer">
                 {tr('কুইজ', 'Quiz')}
-              </a>
+              </button>
             </div>
           </div>
 
@@ -1400,9 +1669,14 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <SectionScrollRail />
+      <SectionScrollRail activeTab={activeHubTab} />
       <AmbientSoundControl />
       <OfflineIndicator lang={lang} />
+      <MobileBottomNav
+        activeTab={activeHubTab}
+        visitedCount={visitedIds.size}
+        onSelectTab={(tab) => switchHubTab(tab)}
+      />
     </div>
   );
 }

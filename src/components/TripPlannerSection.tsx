@@ -610,6 +610,176 @@ export const TripPlannerSection: React.FC<TripPlannerSectionProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Group Trip Budget Splitter */}
+      <GroupBudgetSplitter
+        defaultTravelers={travelers}
+        defaultTransport={budgetSummary.transportCost}
+        defaultStay={budgetSummary.hotelCost}
+        defaultFood={budgetSummary.foodAndEntryCost}
+      />
     </section>
+  );
+};
+
+interface GroupBudgetSplitterProps {
+  defaultTravelers: number;
+  defaultTransport: number;
+  defaultStay: number;
+  defaultFood: number;
+}
+
+const GroupBudgetSplitter: React.FC<GroupBudgetSplitterProps> = ({
+  defaultTravelers,
+  defaultTransport,
+  defaultStay,
+  defaultFood,
+}) => {
+  const { lang, tr, num, formatCurrency } = useLanguage();
+  const [groupSize, setGroupSize] = useState<number>(Math.max(2, defaultTravelers));
+  const [transport, setTransport] = useState<number>(defaultTransport);
+  const [stay, setStay] = useState<number>(defaultStay);
+  const [food, setFood] = useState<number>(defaultFood);
+  const [misc, setMisc] = useState<number>(1500);
+  const [copiedSplit, setCopiedSplit] = useState(false);
+
+  const safeGroup = Math.max(1, Math.min(50, groupSize || 1));
+  const total = Math.max(0, transport) + Math.max(0, stay) + Math.max(0, food) + Math.max(0, misc);
+  const perPerson = Math.round(total / safeGroup);
+
+  const handleLoadFromEstimate = () => {
+    setGroupSize(Math.max(1, defaultTravelers));
+    setTransport(defaultTransport);
+    setStay(defaultStay);
+    setFood(defaultFood);
+    setMisc(Math.round((defaultTransport + defaultStay + defaultFood) * 0.08));
+  };
+
+  const handleCopySplit = async () => {
+    const text =
+      lang === 'bn'
+        ? `গ্রুপ ট্রিপ খরচ হিসাব (${num(safeGroup)} জন)\nযাতায়াত: ${formatCurrency(transport)}\nআবাসন: ${formatCurrency(stay)}\nখাবার: ${formatCurrency(food)}\nঅন্যান্য: ${formatCurrency(misc)}\nমোট খরচ: ${formatCurrency(total)}\nজনপ্রতি ভাগে পড়ে: ${formatCurrency(perPerson)}`
+        : `Group Trip Expense Split (${safeGroup} travelers)\nTransport: ${formatCurrency(transport)}\nStay: ${formatCurrency(stay)}\nFood: ${formatCurrency(food)}\nMisc: ${formatCurrency(misc)}\nTotal: ${formatCurrency(total)}\nPer person: ${formatCurrency(perPerson)}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSplit(true);
+      setTimeout(() => setCopiedSplit(false), 2400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <div className="surface-3d rounded-2xl p-5 md:p-6 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-emerald-400/15">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full border border-amber-400/40 bg-amber-500/12 flex items-center justify-center shrink-0">
+            <Users className="w-5 h-5 text-amber-300" />
+          </div>
+          <div>
+            <h3 className="text-base md:text-lg font-bold text-[#ECF5F1]">
+              {tr('গ্রুপ খরচ বিভাজক (Bill Splitter)', 'Group Trip Budget Splitter')}
+            </h3>
+            <p className="text-xs text-[#9CB3AA]">
+              {tr(
+                'বন্ধু বা পরিবারের সাথে আসল খরচ ভাগ করে নিন — কে কত টাকা দেবে তা এক মুহূর্তে জানুন',
+                'Split real group expenses across transport, stay, food, and misc costs',
+              )}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleLoadFromEstimate}
+          className="px-3 py-1.5 rounded-xl well-3d text-xs font-medium text-emerald-300 hover:text-emerald-200 cursor-pointer whitespace-nowrap"
+        >
+          {tr('উপরের বাজেট বসান', 'Sync from Estimate')}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          <label className="space-y-1.5">
+            <span className="text-[#9CB3AA] block">{tr('সদস্য সংখ্যা', 'Travelers')}</span>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={groupSize}
+              onChange={(e) => setGroupSize(Math.max(1, Number(e.target.value) || 1))}
+              className="w-full px-3 py-2 rounded-xl well-3d font-mono-num text-[#ECF5F1] focus:outline-none focus:border-amber-400/60"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-[#9CB3AA] block">{tr('যাতায়াত (৳)', 'Transit')}</span>
+            <input
+              type="number"
+              min={0}
+              step={100}
+              value={transport}
+              onChange={(e) => setTransport(Math.max(0, Number(e.target.value) || 0))}
+              className="w-full px-3 py-2 rounded-xl well-3d font-mono-num text-[#ECF5F1] focus:outline-none focus:border-emerald-400/60"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-[#9CB3AA] block">{tr('আবাসন (৳)', 'Stay')}</span>
+            <input
+              type="number"
+              min={0}
+              step={100}
+              value={stay}
+              onChange={(e) => setStay(Math.max(0, Number(e.target.value) || 0))}
+              className="w-full px-3 py-2 rounded-xl well-3d font-mono-num text-[#ECF5F1] focus:outline-none focus:border-emerald-400/60"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-[#9CB3AA] block">{tr('খাবার (৳)', 'Food')}</span>
+            <input
+              type="number"
+              min={0}
+              step={100}
+              value={food}
+              onChange={(e) => setFood(Math.max(0, Number(e.target.value) || 0))}
+              className="w-full px-3 py-2 rounded-xl well-3d font-mono-num text-[#ECF5F1] focus:outline-none focus:border-emerald-400/60"
+            />
+          </label>
+          <label className="space-y-1.5 col-span-2 sm:col-span-1">
+            <span className="text-[#9CB3AA] block">{tr('অন্যান্য (৳)', 'Misc')}</span>
+            <input
+              type="number"
+              min={0}
+              step={100}
+              value={misc}
+              onChange={(e) => setMisc(Math.max(0, Number(e.target.value) || 0))}
+              className="w-full px-3 py-2 rounded-xl well-3d font-mono-num text-[#ECF5F1] focus:outline-none focus:border-emerald-400/60"
+            />
+          </label>
+        </div>
+
+        <div className="lg:col-span-4 well-3d rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[11px] text-[#9CB3AA]">
+              {tr(`জনপ্রতি (${num(safeGroup)} জন)`, `Per person (${safeGroup})`)}
+            </div>
+            <div className="text-2xl font-bold font-mono-num text-amber-300">
+              {formatCurrency(perPerson)}
+            </div>
+            <div className="text-[11px] text-emerald-300/80 font-mono-num mt-0.5">
+              {tr('মোট:', 'Total:')} {formatCurrency(total)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopySplit}
+            className="px-3.5 py-2.5 rounded-xl btn-3d-emerald text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {copiedSplit ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedSplit ? tr('কপি!', 'Copied!') : tr('হিসাব কপি', 'Copy')}</span>
+          </button>
+        </div>
+      </div>
+    </div>
   );
 };

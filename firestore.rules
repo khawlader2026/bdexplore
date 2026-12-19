@@ -142,5 +142,62 @@ service cloud.firestore {
         && isValidId(reviewId)
         && resource.data.userId == request.auth.uid;
     }
+
+    match /users/{userId}/profile/passport {
+      function isValidPassport(d) {
+        return d.keys().hasAll(['userId', 'visitedIds', 'foodTastedIds', 'holderName', 'holderFont', 'updatedAt'])
+          && d.keys().hasOnly(['userId', 'visitedIds', 'foodTastedIds', 'holderName', 'holderFont', 'updatedAt'])
+          && d.userId == userId
+          && d.visitedIds is list && d.visitedIds.size() <= 64
+          && d.foodTastedIds is list && d.foodTastedIds.size() <= 64
+          && d.holderName is string && d.holderName.size() <= 60
+          && (d.holderFont == 'galada' || d.holderFont == 'tiro' || d.holderFont == 'noto')
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isVerifiedOwner(userId) && isValidPassport(request.resource.data);
+      allow delete: if isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/diary/{districtId} {
+      function isValidDiaryNote(d) {
+        return d.keys().hasAll(['userId', 'districtId', 'note', 'date', 'updatedAt'])
+          && d.keys().hasOnly(['userId', 'districtId', 'note', 'date', 'updatedAt'])
+          && d.userId == userId
+          && d.districtId == districtId
+          && d.districtId is string && d.districtId.size() >= 1 && d.districtId.size() <= 64
+          && d.note is string && d.note.size() <= 600
+          && d.date is string && d.date.size() <= 32
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if isOwner(userId) && districtId.size() <= 64;
+      allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+      allow create, update: if isVerifiedOwner(userId) && districtId.size() <= 64 && isValidDiaryNote(request.resource.data);
+      allow delete: if isVerifiedOwner(userId) && districtId.size() <= 64;
+    }
+
+    match /leaderboard/{userId} {
+      function isValidLeaderboardEntry(d) {
+        return d.keys().hasAll(['userId', 'displayName', 'visitedCount', 'rankTitleBn', 'badgesCount', 'updatedAt'])
+          && d.keys().hasOnly(['userId', 'displayName', 'visitedCount', 'rankTitleBn', 'badgesCount', 'updatedAt'])
+          && d.userId == userId
+          && d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128
+          && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 60
+          && d.visitedCount is int && d.visitedCount >= 0 && d.visitedCount <= 64
+          && d.rankTitleBn is string && d.rankTitleBn.size() >= 1 && d.rankTitleBn.size() <= 60
+          && d.badgesCount is int && d.badgesCount >= 0 && d.badgesCount <= 20
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if isValidId(userId);
+      allow list: if resource.data.visitedCount >= 0
+        && resource.data.visitedCount <= 64
+        && request.query.limit <= 30;
+      allow create, update: if isVerifiedOwner(userId) && isValidLeaderboardEntry(request.resource.data);
+      allow delete: if isVerifiedOwner(userId);
+    }
   }
 }

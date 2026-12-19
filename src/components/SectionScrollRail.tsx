@@ -1,24 +1,46 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../lib/i18n';
+import type { HubTabId } from './MobileBottomNav';
 
-const SECTIONS: Array<{ id: string; bn: string; en: string }> = [
-  { id: 'map-section', bn: '৩ডি মানচিত্র', en: '3D Map' },
-  { id: 'passport-section', bn: 'পাসপোর্ট', en: 'Passport' },
-  { id: 'gallery-section', bn: 'ফটোগ্যালারি', en: 'Gallery' },
-  { id: 'districts-section', bn: '৬৪ জেলা', en: '64 Districts' },
-  { id: 'planner-section', bn: 'ট্রিপ প্ল্যানার', en: 'Trip Planner' },
-  { id: 'quiz-section', bn: 'কুইজ', en: 'Quiz' },
-  { id: 'booking-section', bn: 'হোটেল বুকিং', en: 'Bookings' },
-];
+const SECTIONS_BY_TAB: Record<HubTabId, Array<{ id: string; bn: string; en: string }>> = {
+  explore: [
+    { id: 'map-section', bn: '৩ডি মানচিত্র', en: '3D Map' },
+    { id: 'districts-section', bn: '৬৪ জেলা', en: '64 Districts' },
+    { id: 'compare-section', bn: 'তুলনা', en: 'Compare' },
+  ],
+  passport: [
+    { id: 'passport-section', bn: 'পাসপোর্ট', en: 'Passport' },
+    { id: 'scrapbook-section', bn: 'পোস্টকার্ড', en: 'Postcards' },
+    { id: 'timeline-section', bn: 'টাইমলাইন', en: 'Timeline' },
+    { id: 'food-passport-section', bn: 'ফুড পাসপোর্ট', en: 'Food Passport' },
+  ],
+  planner: [
+    { id: 'planner-section', bn: 'ট্রিপ প্ল্যানার', en: 'Trip Planner' },
+    { id: 'permits-section', bn: 'পারমিট ও জরুরি', en: 'Permits' },
+    { id: 'booking-section', bn: 'হোটেল বুকিং', en: 'Bookings' },
+  ],
+  culture: [
+    { id: 'gallery-section', bn: 'ফটোগ্যালারি', en: 'Gallery' },
+    { id: 'calendar-section', bn: 'ক্যালেন্ডার', en: 'Calendar' },
+    { id: 'festivals-section', bn: 'উৎসব ও মেলা', en: 'Festivals' },
+    { id: 'quiz-section', bn: 'কুইজ', en: 'Quiz' },
+  ],
+};
 
-export const SectionScrollRail: React.FC = () => {
+interface SectionScrollRailProps {
+  activeTab: HubTabId;
+}
+
+export const SectionScrollRail: React.FC<SectionScrollRailProps> = ({ activeTab }) => {
   const { lang } = useLanguage();
-  const [activeId, setActiveId] = useState<string>('map-section');
+  const sections = useMemo(() => SECTIONS_BY_TAB[activeTab], [activeTab]);
+  const [activeId, setActiveId] = useState<string>(sections[0]?.id ?? 'map-section');
 
   useEffect(() => {
-    const elements = SECTIONS.map((s) => document.getElementById(s.id)).filter(
-      (el): el is HTMLElement => Boolean(el),
-    );
+    setActiveId(sections[0]?.id ?? '');
+    const elements = sections
+      .map((s) => document.getElementById(s.id))
+      .filter((el): el is HTMLElement => Boolean(el));
     if (elements.length === 0) return;
 
     const observer = new IntersectionObserver(
@@ -38,11 +60,13 @@ export const SectionScrollRail: React.FC = () => {
 
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, []);
+  }, [sections]);
 
   const handleJump = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   };
+
+  const SECTIONS = sections;
 
   return (
     <nav

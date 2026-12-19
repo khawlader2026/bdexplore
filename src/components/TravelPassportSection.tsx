@@ -33,7 +33,84 @@ import {
   type PassportPosterData,
   type PassportPosterTheme,
 } from '../lib/passportPoster';
+import {
+  computeExplorerBadges,
+  type ExplorerBadgeId,
+} from '../lib/explorerBadges';
+import {
+  deleteUserDiaryNote,
+  fetchUserDiaryNotes,
+  saveUserDiaryNote,
+} from '../lib/firebase';
+import { ExplorerLeaderboardCard } from './ExplorerLeaderboardCard';
 import { TravelDiaryModal, type TravelDiaryEntry } from './TravelDiaryModal';
+
+const BadgeGlyph: React.FC<{ id: ExplorerBadgeId; className?: string }> = ({
+  id,
+  className = 'w-5 h-5',
+}) => {
+  switch (id) {
+    case 'hill_conqueror':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M3 19L9.5 6L14 14L17 9L21 19H3Z" />
+          <path d="M7.5 10L9.5 11.5L11.5 10" />
+        </svg>
+      );
+    case 'sea_lover':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M3 12C5.5 9.5 8.5 9.5 11 12C13.5 14.5 16.5 14.5 21 12" />
+          <path d="M3 17C5.5 14.5 8.5 14.5 11 17C13.5 19.5 16.5 19.5 21 17" />
+          <circle cx="12" cy="6" r="2.2" />
+        </svg>
+      );
+    case 'haor_tea':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M12 20V9" />
+          <path d="M12 13C7.5 13 5.5 10 5.5 6C9.5 6 12 8 12 13Z" />
+          <path d="M12 11C16.5 11 18.5 8 18.5 4C14.5 4 12 6 12 11Z" />
+        </svg>
+      );
+    case 'sundarbans':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M12 20V11" />
+          <path d="M12 11C7.5 11 5.5 8.5 6.5 6C8.5 5 10.5 5.5 12 3.5C13.5 5.5 15.5 5 17.5 6C18.5 8.5 16.5 11 12 11Z" />
+          <path d="M6 20H18" />
+        </svg>
+      );
+    case 'ancient_heritage':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M4 19H20M6 16H18M8 13H16M10 10H14L12 4L10 10Z" />
+        </svg>
+      );
+    case 'north_explorer':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <circle cx="12" cy="8.5" r="3" />
+          <path d="M12 3V4M12 13V14M6.5 8.5H7.5M16.5 8.5H17.5" />
+          <path d="M3 19L9 13L13 17L17 12L21 19H3Z" />
+        </svg>
+      );
+    case 'river_wanderer':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M4 13C6 17.5 18 17.5 20 13H4Z" />
+          <path d="M8.5 13C8.5 10.2 10 8.5 12 8.5C14 8.5 15.5 10.2 15.5 13" />
+          <path d="M3 19.5C6 18 9 19.5 12 18.5C15 19.5 18 18 21 19.5" />
+        </svg>
+      );
+    case 'sixty_four':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className={className}>
+          <path d="M12 3L14.6 8.3L20.5 9.1L16.2 13.2L17.2 19L12 16.2L6.8 19L7.8 13.2L3.5 9.1L9.4 8.3L12 3Z" />
+        </svg>
+      );
+  }
+};
 
 const HOLDER_NAME_STORAGE_KEY = 'bd64_passport_holder_name';
 const HOLDER_FONT_STORAGE_KEY = 'bd64_passport_holder_font';
@@ -146,7 +223,12 @@ interface TravelPassportSectionProps {
   visitedIds: Set<string>;
   onToggleVisited: (district: District) => void;
   onSelectDistrict: (district: District) => void;
-  authUser?: { displayName: string | null; photoURL: string | null } | null;
+  authUser?: { uid: string; displayName: string | null; photoURL: string | null } | null;
+  cloudSynced?: boolean;
+  syncedMeta?: { holderName: string; holderFont: PassportNameFont } | null;
+  leaderboardRefreshSignal?: number;
+  onMetaChange?: (meta: { holderName: string; holderFont: PassportNameFont }) => void;
+  onSignIn?: () => void;
 }
 
 function getExplorerRank(count: number): { titleBn: string; subtitleBn: string } {
@@ -186,6 +268,11 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
   onToggleVisited,
   onSelectDistrict,
   authUser,
+  cloudSynced = false,
+  syncedMeta,
+  leaderboardRefreshSignal = 0,
+  onMetaChange,
+  onSignIn,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDiv, setActiveDiv] = useState<DivisionId | 'all'>('all');
@@ -303,8 +390,64 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
     }
   };
 
+  // Sync diary text notes from Firestore on Google sign-in (preserving local-only photos)
+  useEffect(() => {
+    const uid = authUser?.uid;
+    if (!uid) return;
+    let cancelled = false;
+    fetchUserDiaryNotes(uid)
+      .then((notes) => {
+        if (cancelled || notes.length === 0) return;
+        setDiaryEntries((prev) => {
+          const next = { ...prev };
+          for (const item of notes) {
+            const existing = next[item.districtId];
+            next[item.districtId] = {
+              note: item.note || existing?.note || '',
+              date: item.date || existing?.date || '',
+              photoDataUrl: existing?.photoDataUrl,
+            };
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Keep local diary gracefully if offline or rules pending
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser?.uid]);
+
+  // Apply cloud-synced holder name & font when first loaded
+  useEffect(() => {
+    if (!syncedMeta) return;
+    if (syncedMeta.holderName && !holderName.trim() && !nameCleared) {
+      setHolderName(syncedMeta.holderName);
+    }
+    if (syncedMeta.holderFont) {
+      setHolderFont(syncedMeta.holderFont);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncedMeta?.holderName, syncedMeta?.holderFont]);
+
+  // Report holderName/font updates to parent for cloud sync
+  useEffect(() => {
+    if (!onMetaChange) return;
+    onMetaChange({ holderName, holderFont });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holderName, holderFont]);
+
   const handleSaveDiary = (districtId: string, entry: TravelDiaryEntry) => {
     setDiaryEntries((prev) => ({ ...prev, [districtId]: entry }));
+    if (authUser?.uid) {
+      saveUserDiaryNote(authUser.uid, districtId, {
+        note: entry.note,
+        date: entry.date,
+      }).catch(() => {
+        // Local copy already saved
+      });
+    }
   };
 
   const handleDeleteDiary = (districtId: string) => {
@@ -313,6 +456,11 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
       delete next[districtId];
       return next;
     });
+    if (authUser?.uid) {
+      deleteUserDiaryNote(authUser.uid, districtId).catch(() => {
+        // Local deletion already applied
+      });
+    }
   };
 
   const handleCoverMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -419,6 +567,8 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
   const visitedCount = visitedIds.size;
   const completionPct = Math.round((visitedCount / Math.max(1, districts.length)) * 100);
   const rank = getExplorerRank(visitedCount);
+  const explorerBadges = useMemo(() => computeExplorerBadges(visitedIds), [visitedIds]);
+  const unlockedBadgesCount = explorerBadges.filter((b) => b.unlocked).length;
 
   const divisionProgress = useMemo(() => {
     return DIVISIONS.map((div) => {
@@ -601,6 +751,12 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
                 <span>ডিজিটাল ৬৪ জেলা ভ্রমণ পাসপোর্ট</span>
                 <span aria-hidden="true" className="text-amber-300/45">·</span>
                 <span className="text-emerald-300/90">{banglaDateLabel}</span>
+                {cloudSynced && (
+                  <>
+                    <span aria-hidden="true" className="text-amber-300/45">·</span>
+                    <span className="text-emerald-300">ক্লাউডে সিঙ্কড</span>
+                  </>
+                )}
               </div>
               <h2 className="text-2xl md:text-3xl font-bold text-[#ECF5F1]">{rank.titleBn}</h2>
               <p className="text-sm text-[#9CB3AA] max-w-2xl">{rank.subtitleBn}</p>
@@ -964,6 +1120,78 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
           })}
         </div>
       </div>
+
+      {/* Themed Explorer Achievement Badges */}
+      <div className="surface-3d rounded-2xl p-5 md:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base md:text-lg font-bold text-[#ECF5F1]">
+              অভিযাত্রী অর্জন ব্যাজ
+            </h3>
+            <p className="text-xs text-[#9CB3AA]">
+              পাহাড়, সমুদ্র, হাওর, সুন্দরবন ও ঐতিহ্য ঘুরে বিশেষ ব্যাজ আনলক করুন
+            </p>
+          </div>
+          <span className="text-xs font-mono-num font-bold text-amber-300">
+            {toBengaliDigits(unlockedBadgesCount)} / {toBengaliDigits(explorerBadges.length)} অর্জিত
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+          {explorerBadges.map((badge) => (
+            <div
+              key={badge.id}
+              title={badge.criteriaBn}
+              className={`rounded-xl border p-3 text-center transition-all flex flex-col items-center gap-2 ${
+                badge.unlocked
+                  ? 'bg-emerald-950/60 border-amber-400/55 shadow-[0_6px_18px_-8px_rgba(251,191,36,0.38)]'
+                  : 'well-3d opacity-70'
+              }`}
+            >
+              <span
+                className={`w-10 h-10 rounded-full border flex items-center justify-center ${
+                  badge.unlocked
+                    ? 'border-amber-300/70 bg-amber-500/15 text-amber-200'
+                    : 'border-emerald-400/20 bg-white/5 text-[#9CB3AA]'
+                }`}
+              >
+                <BadgeGlyph id={badge.id} className="w-5 h-5" />
+              </span>
+              <div className="space-y-0.5 w-full">
+                <div
+                  className={`text-[11px] font-bold leading-snug ${
+                    badge.unlocked ? 'text-[#FFF0B8]' : 'text-[#ECF5F1]'
+                  }`}
+                >
+                  {badge.titleBn}
+                </div>
+                <div className="text-[10px] font-mono-num text-[#9CB3AA]">
+                  {badge.unlocked
+                    ? 'অর্জিত ✓'
+                    : `${toBengaliDigits(badge.matchedCount)}/${toBengaliDigits(badge.requiredCount)}`}
+                </div>
+              </div>
+              <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full transition-all duration-300"
+                  style={{
+                    width: `${badge.progressPct}%`,
+                    backgroundColor: badge.unlocked ? badge.accentHex : 'rgba(52,211,153,0.45)',
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Public Zero-PII Explorer Leaderboard */}
+      <ExplorerLeaderboardCard
+        currentUserId={authUser?.uid}
+        currentVisitedCount={visitedCount}
+        refreshSignal={leaderboardRefreshSignal}
+        onSignIn={onSignIn}
+      />
 
       {/* Live Heirloom Poster Preview Modal */}
       {previewOpen && (
