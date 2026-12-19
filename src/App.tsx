@@ -840,6 +840,24 @@ export default function App() {
           />
         </section>
 
+        <HeritageDivider label={tr('ভ্রমণ পাসপোর্ট ও অর্জন', 'Travel Passport')} />
+
+        {/* Interactive 64-District Travel Passport & Shareable Poster */}
+        <TravelPassportSection
+          districts={ALL_DISTRICTS}
+          visitedIds={visitedIds}
+          onToggleVisited={handleToggleVisited}
+          onSelectDistrict={(d) => {
+            setSelectedDistrict(d);
+            setModalDistrict(d);
+          }}
+          authUser={
+            user
+              ? { displayName: user.displayName, photoURL: user.photoURL }
+              : null
+          }
+        />
+
         <HeritageDivider label={tr('দৃশ্যপট ও ঐতিহ্য', 'Heritage & Monograph')} />
 
         {/* Editorial Photography Gallery & Regional Culinary Heritage */}
@@ -1169,24 +1187,6 @@ export default function App() {
             </div>
           )}
         </section>
-
-        <HeritageDivider label={tr('ভ্রমণ পাসপোর্ট ও অর্জন', 'Travel Passport')} />
-
-        {/* Interactive 64-District Travel Passport & Shareable Poster */}
-        <TravelPassportSection
-          districts={ALL_DISTRICTS}
-          visitedIds={visitedIds}
-          onToggleVisited={handleToggleVisited}
-          onSelectDistrict={(d) => {
-            setSelectedDistrict(d);
-            setModalDistrict(d);
-          }}
-          authUser={
-            user
-              ? { displayName: user.displayName, photoURL: user.photoURL }
-              : null
-          }
-        />
 
         <HeritageDivider label={tr('স্মার্ট ভ্রমণ পরিকল্পনা', 'Smart Itinerary')} />
 

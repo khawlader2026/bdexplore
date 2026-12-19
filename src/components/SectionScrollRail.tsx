@@ -3,9 +3,9 @@ import { useLanguage } from '../lib/i18n';
 
 const SECTIONS: Array<{ id: string; bn: string; en: string }> = [
   { id: 'map-section', bn: '৩ডি মানচিত্র', en: '3D Map' },
+  { id: 'passport-section', bn: 'পাসপোর্ট', en: 'Passport' },
   { id: 'gallery-section', bn: 'ফটোগ্যালারি', en: 'Gallery' },
   { id: 'districts-section', bn: '৬৪ জেলা', en: '64 Districts' },
-  { id: 'passport-section', bn: 'পাসপোর্ট', en: 'Passport' },
   { id: 'planner-section', bn: 'ট্রিপ প্ল্যানার', en: 'Trip Planner' },
   { id: 'quiz-section', bn: 'কুইজ', en: 'Quiz' },
   { id: 'booking-section', bn: 'হোটেল বুকিং', en: 'Bookings' },
