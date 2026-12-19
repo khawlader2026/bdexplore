@@ -826,6 +826,7 @@ export default function App() {
             selectedDistrict={selectedDistrict}
             activeDivision={activeDivision}
             bookmarkedIds={bookmarkedIds}
+            visitedIds={visitedIds}
             liveWeatherKind={liveWeatherKind}
             onSelectDistrict={(d) => setSelectedDistrict(d)}
             onOpenDistrictModal={(d) => setModalDistrict(d)}

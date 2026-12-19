@@ -71,6 +71,7 @@ interface BangladeshMap3DProps {
   selectedDistrict: District | null;
   activeDivision: DivisionId | 'all';
   bookmarkedIds: Set<string>;
+  visitedIds?: Set<string>;
   liveWeatherKind?: WeatherVisualKind;
   onSelectDistrict: (district: District) => void;
   onOpenDistrictModal: (district: District) => void;
@@ -275,6 +276,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   selectedDistrict,
   activeDivision,
   bookmarkedIds,
+  visitedIds,
   liveWeatherKind = 'partly-cloudy',
   onSelectDistrict,
   onOpenDistrictModal,
@@ -297,6 +299,9 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   const selectedRef = useRef<District | null>(selectedDistrict);
   const activeDivRef = useRef<DivisionId | 'all'>(activeDivision);
   const bookmarkedRef = useRef<Set<string>>(bookmarkedIds);
+  const visitedRef = useRef<Set<string>>(visitedIds ?? new Set());
+  const visitedRouteGroupRef = useRef<THREE.Group | null>(null);
+  const markerPositionsRef = useRef<Map<string, THREE.Vector3>>(new Map());
   const lightingRef = useRef<LightingPreset>(lighting);
   const weatherKindRef = useRef<WeatherVisualKind>(liveWeatherKind);
   const layerModeRef = useRef<MapLayerMode>(layerMode);
@@ -308,6 +313,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   selectedRef.current = selectedDistrict;
   activeDivRef.current = activeDivision;
   bookmarkedRef.current = bookmarkedIds;
+  visitedRef.current = visitedIds ?? new Set();
   lightingRef.current = lighting;
   weatherKindRef.current = liveWeatherKind;
   layerModeRef.current = layerMode;
@@ -315,6 +321,49 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
   showEnvRef.current = showEnvironment;
   onSelectRef.current = onSelectDistrict;
   onOpenRef.current = onOpenDistrictModal;
+
+  // Rebuild luminous arched golden route lines connecting visited passport districts
+  useEffect(() => {
+    const group = visitedRouteGroupRef.current;
+    if (!group) return;
+
+    while (group.children.length > 0) {
+      const child = group.children.pop() as THREE.Line;
+      child.geometry?.dispose();
+      const mat = child.material as THREE.Material | undefined;
+      mat?.dispose();
+    }
+
+    const vSet = visitedIds;
+    if (!vSet || vSet.size < 2) return;
+
+    const visitedList = districts
+      .filter((d) => vSet.has(d.id))
+      .sort((a, b) => b.lat - a.lat);
+
+    const posMap = markerPositionsRef.current;
+    const lineMat = new THREE.LineBasicMaterial({
+      color: 0xfcd34d,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+
+    for (let i = 0; i < visitedList.length - 1; i++) {
+      const pA = posMap.get(visitedList[i].id);
+      const pB = posMap.get(visitedList[i + 1].id);
+      if (!pA || !pB) continue;
+
+      const dist = pA.distanceTo(pB);
+      const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+      mid.y = Math.max(pA.y, pB.y) + Math.min(2.2, 0.45 + dist * 0.24);
+
+      const curve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+      const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(20));
+      const line = new THREE.Line(geo, lineMat);
+      group.add(line);
+    }
+  }, [visitedIds, districts]);
 
   const cameraFlyTargetRef = useRef<{
     pos: THREE.Vector3;
@@ -1026,6 +1075,10 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
 
       group.add(plinth, collar, pillar, crown, ring, beam, glowPool, hitMesh);
       markersGroup.add(group);
+      markerPositionsRef.current.set(
+        district.id,
+        new THREE.Vector3(group.position.x, terrainY + 0.68, group.position.z),
+      );
       markerEntries.push({
         district,
         group,
@@ -1038,6 +1091,34 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
     });
 
     scene.add(markersGroup);
+
+    const visitedRouteGroup = new THREE.Group();
+    scene.add(visitedRouteGroup);
+    visitedRouteGroupRef.current = visitedRouteGroup;
+
+    // Initial route arc sync when scene mounts
+    if (visitedRef.current.size >= 2) {
+      const vList = districts
+        .filter((d) => visitedRef.current.has(d.id))
+        .sort((a, b) => b.lat - a.lat);
+      const lineMat = new THREE.LineBasicMaterial({
+        color: 0xfcd34d,
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+      });
+      for (let i = 0; i < vList.length - 1; i++) {
+        const pA = markerPositionsRef.current.get(vList[i].id);
+        const pB = markerPositionsRef.current.get(vList[i + 1].id);
+        if (!pA || !pB) continue;
+        const dist = pA.distanceTo(pB);
+        const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+        mid.y = Math.max(pA.y, pB.y) + Math.min(2.2, 0.45 + dist * 0.24);
+        const curve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+        const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(20));
+        visitedRouteGroup.add(new THREE.Line(geo, lineMat));
+      }
+    }
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -1389,6 +1470,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
       const divFilter = activeDivRef.current;
       const layer = layerModeRef.current;
       const bookmarks = bookmarkedRef.current;
+      const visited = visitedRef.current;
 
       for (let i = 0; i < markerEntries.length; i++) {
         const entry = markerEntries[i];
@@ -1396,6 +1478,7 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
         const isSelected = d.id === selId;
         const isHovered = d.id === hoveredDistrictId;
         const isBookmarked = bookmarks.has(d.id);
+        const isVisited = visited.has(d.id);
         const matchesDiv = divFilter === 'all' || d.division === divFilter;
 
         let emphasized = true;
@@ -1413,23 +1496,42 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
             ? 1.6
             : isHovered
               ? 1.32
-              : emphasized
-                ? 1.0
-                : 0.65;
+              : isVisited
+                ? 1.16
+                : emphasized
+                  ? 1.0
+                  : 0.65;
 
         entry.group.scale.x = THREE.MathUtils.damp(entry.group.scale.x, targetScale, 8, delta);
         entry.group.scale.y = entry.group.scale.x;
         entry.group.scale.z = entry.group.scale.x;
 
-        entry.crown.rotation.y = elapsed * 1.1 + i * 0.2;
+        entry.crown.rotation.y = elapsed * (isVisited ? 1.6 : 1.1) + i * 0.2;
         entry.crown.position.y = 0.67 + Math.sin(elapsed * 2.2 + i) * 0.035;
 
-        entry.beam.visible = isSelected;
-        entry.glowPool.visible = matchesDiv && (isSelected || isBookmarked || lightingRef.current === 'night');
+        const crownMat = entry.crown.material as THREE.MeshPhysicalMaterial;
+        if (isVisited && !isSelected) {
+          crownMat.color.setHex(0xfde68a);
+          crownMat.emissive.setHex(0xf59e0b);
+          crownMat.emissiveIntensity = 0.92 + Math.sin(elapsed * 2.6 + i) * 0.16;
+        } else {
+          const baseHex = DIVISION_MAP[d.division].accentHex;
+          crownMat.color.setHex(baseHex);
+          crownMat.emissive.setHex(baseHex);
+          crownMat.emissiveIntensity = isSelected ? 0.95 : 0.48;
+        }
 
-        entry.ring.visible = isSelected || isBookmarked;
+        entry.beam.visible = isSelected;
+        entry.glowPool.visible =
+          matchesDiv && (isSelected || isBookmarked || isVisited || lightingRef.current === 'night');
+
+        entry.ring.visible = isSelected || isBookmarked || isVisited;
         if (entry.ring.visible) {
-          const ringScale = isSelected ? 1.15 + Math.sin(elapsed * 3) * 0.08 : 0.95;
+          const ringScale = isSelected
+            ? 1.15 + Math.sin(elapsed * 3) * 0.08
+            : isVisited
+              ? 1.04 + Math.sin(elapsed * 2.4 + i) * 0.06
+              : 0.95;
           entry.ring.scale.set(ringScale, ringScale, ringScale);
           (entry.ring.material as THREE.MeshStandardMaterial).color.setHex(
             isSelected ? 0xf42a41 : 0xfbbf24,
@@ -1481,6 +1583,13 @@ export const BangladeshMap3D: React.FC<BangladeshMap3DProps> = ({
       rainMat.dispose();
       mistGeo.dispose();
       mistMat.dispose();
+      while (visitedRouteGroup.children.length > 0) {
+        const line = visitedRouteGroup.children.pop() as THREE.Line;
+        line.geometry?.dispose();
+        (line.material as THREE.Material | undefined)?.dispose();
+      }
+      visitedRouteGroupRef.current = null;
+      markerPositionsRef.current.clear();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

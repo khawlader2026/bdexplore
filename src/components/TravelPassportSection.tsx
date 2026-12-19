@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  BookOpen,
   Camera,
   Check,
   Copy,
@@ -12,26 +13,36 @@ import {
   Stamp,
   Smartphone,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { District, DivisionId } from '../data/types';
 import { DIVISIONS } from '../data/divisions';
 import { toBengaliDigits } from '../data/districts';
+import { getBanglaCalendarDate } from '../lib/banglaDate';
+import { playStampSound } from '../lib/stampSound';
 import {
   downloadPassportPoster,
   getPassportFontMeta,
   PASSPORT_NAME_FONTS,
+  POSTER_THEME_LIST,
   renderLandscapePassportCanvas,
   renderStoryPassportCanvas,
   type PassportNameFont,
   type PassportPosterData,
+  type PassportPosterTheme,
 } from '../lib/passportPoster';
+import { TravelDiaryModal, type TravelDiaryEntry } from './TravelDiaryModal';
 
 const HOLDER_NAME_STORAGE_KEY = 'bd64_passport_holder_name';
 const HOLDER_FONT_STORAGE_KEY = 'bd64_passport_holder_font';
 const HOLDER_PHOTO_STORAGE_KEY = 'bd64_passport_holder_photo';
 const HOLDER_PHOTO_HIDDEN_KEY = 'bd64_passport_holder_photo_hidden';
 const HOLDER_NAME_CLEARED_KEY = 'bd64_passport_holder_name_cleared';
+const POSTER_THEME_STORAGE_KEY = 'bd64_poster_theme';
+const DIARY_STORAGE_KEY = 'bd64_travel_diary';
+const STAMP_SOUND_STORAGE_KEY = 'bd64_stamp_sound';
 
 function compressPassportPhoto(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -222,9 +233,106 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
     }
     return 'galada';
   });
+  const [posterTheme, setPosterTheme] = useState<PassportPosterTheme>(() => {
+    try {
+      const saved = localStorage.getItem(POSTER_THEME_STORAGE_KEY);
+      if (saved === 'emerald' || saved === 'terracotta' || saved === 'midnight') return saved;
+    } catch {
+      // ignore
+    }
+    return 'emerald';
+  });
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STAMP_SOUND_STORAGE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [diaryEntries, setDiaryEntries] = useState<Record<string, TravelDiaryEntry>>(() => {
+    try {
+      const raw = localStorage.getItem(DIARY_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, TravelDiaryEntry>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [diaryDistrict, setDiaryDistrict] = useState<District | null>(null);
+  const [stampedDistrictId, setStampedDistrictId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
 
+  // Holographic 3D tilt state for desktop passport cover card
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, mx: 50, my: 50, active: false });
+
+  const banglaDateLabel = useMemo(() => getBanglaCalendarDate(), []);
   const activeFontMeta = getPassportFontMeta(holderFont);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(POSTER_THEME_STORAGE_KEY, posterTheme);
+    } catch {
+      // ignore
+    }
+  }, [posterTheme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STAMP_SOUND_STORAGE_KEY, soundEnabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DIARY_STORAGE_KEY, JSON.stringify(diaryEntries));
+    } catch {
+      // ignore quota error
+    }
+  }, [diaryEntries]);
+
+  const handleToggleWithStamp = (d: District) => {
+    const wasVisited = visitedIds.has(d.id);
+    onToggleVisited(d);
+    if (!wasVisited) {
+      playStampSound(soundEnabled);
+      setStampedDistrictId(d.id);
+      window.setTimeout(() => {
+        setStampedDistrictId((cur) => (cur === d.id ? null : cur));
+      }, 720);
+    }
+  };
+
+  const handleSaveDiary = (districtId: string, entry: TravelDiaryEntry) => {
+    setDiaryEntries((prev) => ({ ...prev, [districtId]: entry }));
+  };
+
+  const handleDeleteDiary = (districtId: string) => {
+    setDiaryEntries((prev) => {
+      const next = { ...prev };
+      delete next[districtId];
+      return next;
+    });
+  };
+
+  const handleCoverMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    setTilt({
+      rx: (0.5 - py) * 5.2,
+      ry: (px - 0.5) * 6.4,
+      mx: px * 100,
+      my: py * 100,
+      active: true,
+    });
+  };
+
+  const handleCoverLeave = () => {
+    setTilt((prev) => ({ ...prev, rx: 0, ry: 0, active: false }));
+  };
 
   // Auto-populate holder name from Google Sign-In when no custom name is saved or explicitly cleared
   useEffect(() => {
@@ -376,6 +484,8 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
       holderName: holderName.trim(),
       holderFont,
       holderPhotoUrl: effectivePhotoUrl || undefined,
+      theme: posterTheme,
+      shareUrl: typeof window !== 'undefined' ? window.location.href : undefined,
     }),
     [
       districts,
@@ -388,6 +498,7 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
       holderName,
       holderFont,
       effectivePhotoUrl,
+      posterTheme,
     ],
   );
 
@@ -437,9 +548,24 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
 
   return (
     <section id="passport-section" className="scroll-mt-24 space-y-6">
-      {/* Dark Emerald & Gold-Foil Travel Passport Book Header */}
-      <div className="rounded-2xl surface-3d-brass passport-foil-shine text-white p-6 md:p-8 space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      {/* Dark Emerald & Gold-Foil Travel Passport Book Header with Holographic 3D Tilt */}
+      <div style={{ perspective: '1200px' }}>
+        <div
+          onPointerMove={handleCoverMove}
+          onPointerLeave={handleCoverLeave}
+          className="relative overflow-hidden rounded-2xl surface-3d-brass passport-foil-shine passport-holo-card text-white p-6 md:p-8 space-y-6"
+          style={{
+            transform: `rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg)`,
+            ['--holo-x' as string]: `${tilt.mx.toFixed(1)}%`,
+            ['--holo-y' as string]: `${tilt.my.toFixed(1)}%`,
+          }}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 passport-holo-glare"
+            style={{ opacity: tilt.active ? 1 : 0 }}
+          />
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex items-start gap-4">
             <input
               ref={fileInputRef}
@@ -471,8 +597,10 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
               </div>
             </button>
             <div className="space-y-1">
-              <div className="text-xs text-amber-300 font-medium">
-                ডিজিটাল ৬৪ জেলা ভ্রমণ পাসপোর্ট ও অর্জন
+              <div className="text-xs text-amber-300 font-medium flex flex-wrap items-center gap-2">
+                <span>ডিজিটাল ৬৪ জেলা ভ্রমণ পাসপোর্ট</span>
+                <span aria-hidden="true" className="text-amber-300/45">·</span>
+                <span className="text-emerald-300/90">{banglaDateLabel}</span>
               </div>
               <h2 className="text-2xl md:text-3xl font-bold text-[#ECF5F1]">{rank.titleBn}</h2>
               <p className="text-sm text-[#9CB3AA] max-w-2xl">{rank.subtitleBn}</p>
@@ -720,6 +848,7 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
           </div>
         </div>
       </div>
+      </div>
 
       {/* Interactive 64-District Stamp Checklist Grid */}
       <div className="surface-3d rounded-2xl p-5 md:p-6 space-y-4">
@@ -729,35 +858,64 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
               ভ্রমণকৃত জেলা স্ট্যাম্প টগল করুন
             </h3>
             <p className="text-xs text-[#9CB3AA]">
-              যেসব জেলায় আপনি ভ্রমণ করেছেন সেগুলোতে ক্লিক করে পাসপোর্টে যুক্ত করুন
+              ক্লিক করে স্ট্যাম্প দিন, আর ভ্রমণকৃত জেলায় স্মৃতি ডায়েরি (নোট ও ছবি) সংরক্ষণ করুন
             </p>
           </div>
-          {activeDiv !== 'all' && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setActiveDiv('all')}
-              className="px-3.5 py-1.5 rounded-xl btn-3d-surface text-xs font-medium text-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => setSoundEnabled((v) => !v)}
+              title={soundEnabled ? 'স্ট্যাম্প শব্দ বন্ধ করুন' : 'স্ট্যাম্প শব্দ চালু করুন'}
+              className="px-3 py-1.5 rounded-xl well-3d text-xs text-[#9CB3AA] hover:text-amber-200 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              সব ৬৪ জেলা দেখান
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 text-[#9CB3AA]" />
+              )}
+              <span>{soundEnabled ? 'শব্দ চালু' : 'নীরব'}</span>
             </button>
-          )}
+            {activeDiv !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setActiveDiv('all')}
+                className="px-3.5 py-1.5 rounded-xl btn-3d-surface text-xs font-medium text-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                সব ৬৪ জেলা দেখান
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
           {visibleDistricts.map((d) => {
             const isVisited = visitedIds.has(d.id);
+            const hasMemory = Boolean(diaryEntries[d.id]);
+            const isJustStamped = stampedDistrictId === d.id;
             return (
               <div
                 key={d.id}
-                className={`rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-1.5 ${
+                className={`relative overflow-hidden rounded-xl border p-2.5 transition-all flex flex-col justify-between gap-1.5 ${
                   isVisited
                     ? 'bg-emerald-950/65 border-emerald-400/55 shadow-[0_4px_14px_-4px_rgba(16,185,129,0.3)]'
                     : 'well-3d hover:border-emerald-400/35'
                 }`}
               >
+                {/* Rubber-stamp slam animation burst */}
+                {isJustStamped && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center z-20"
+                  >
+                    <span className="stamp-slam px-2 py-0.5 rounded-full border-2 border-amber-300 text-[10px] font-bold text-amber-200 bg-[#5C0D18]/80 shadow-lg">
+                      ভ্রমণকৃত
+                    </span>
+                  </span>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => onToggleVisited(d)}
+                  onClick={() => handleToggleWithStamp(d)}
                   className="w-full text-left flex items-center justify-between gap-1 cursor-pointer"
                 >
                   <span
@@ -777,13 +935,30 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
                     {isVisited && <Check className="w-3 h-3" />}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectDistrict(d)}
-                  className="text-[10px] text-left text-[#9CB3AA] hover:text-emerald-300 cursor-pointer truncate"
-                >
-                  {d.divisionBn} · বিস্তারিত →
-                </button>
+                <div className="flex items-center justify-between gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onSelectDistrict(d)}
+                    className="text-[10px] text-left text-[#9CB3AA] hover:text-emerald-300 cursor-pointer truncate"
+                  >
+                    {d.divisionBn}
+                  </button>
+                  {isVisited && (
+                    <button
+                      type="button"
+                      onClick={() => setDiaryDistrict(d)}
+                      title={hasMemory ? 'স্মৃতি দেখুন/সম্পাদনা করুন' : 'ভ্রমণ স্মৃতি লিখুন'}
+                      className={`text-[10px] inline-flex items-center gap-0.5 cursor-pointer shrink-0 ${
+                        hasMemory
+                          ? 'text-amber-300 font-semibold'
+                          : 'text-[#9CB3AA] hover:text-amber-200'
+                      }`}
+                    >
+                      <BookOpen className="w-3 h-3" />
+                      <span>{hasMemory ? 'স্মৃতি ✓' : 'স্মৃতি'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -920,27 +1095,60 @@ export const TravelPassportSection: React.FC<TravelPassportSectionProps> = ({
                 )}
               </div>
 
-              <div className="inline-flex items-center gap-1 p-1 rounded-lg well-3d shrink-0">
-                {PASSPORT_NAME_FONTS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setHolderFont(f.id)}
-                    className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer whitespace-nowrap ${
-                      holderFont === f.id
-                        ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
-                        : 'text-[#9CB3AA] hover:text-white border border-transparent'
-                    }`}
-                    style={{ fontFamily: f.cssFamily }}
-                  >
-                    {f.labelBn}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg well-3d">
+                  {POSTER_THEME_LIST.map((theme) => (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() => setPosterTheme(theme.id)}
+                      className={`px-2 py-1 rounded-md text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        posterTheme === theme.id
+                          ? 'bg-white/12 text-[#FFF0B8] border border-amber-400/40'
+                          : 'text-[#9CB3AA] hover:text-white border border-transparent'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: theme.swatchHex }}
+                      />
+                      <span>{theme.labelBn}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg well-3d">
+                  {PASSPORT_NAME_FONTS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setHolderFont(f.id)}
+                      className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                        holderFont === f.id
+                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                          : 'text-[#9CB3AA] hover:text-white border border-transparent'
+                      }`}
+                      style={{ fontFamily: f.cssFamily }}
+                    >
+                      {f.labelBn}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* Personal Mini Travel Diary Modal for Visited Districts */}
+      <TravelDiaryModal
+        district={diaryDistrict}
+        entry={diaryDistrict ? diaryEntries[diaryDistrict.id] : undefined}
+        onClose={() => setDiaryDistrict(null)}
+        onSave={handleSaveDiary}
+        onDelete={handleDeleteDiary}
+      />
     </section>
   );
 };
